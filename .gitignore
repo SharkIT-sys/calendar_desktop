@@ -1,0 +1,18 @@
+# Ajustes locales y credenciales
+.env
+.env.*
+!.env.example
+.codex/
+.agents/
+.aws/
+
+# Compilación y archivos temporales
+*.dll
+*.obj
+*.o
+*.pdb
+*.log
+*.tmp
+*.bak
+*.backup*
+.vs/
