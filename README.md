@@ -80,3 +80,7 @@ Los calendarios municipales provienen de [festivos.io](https://festivos.io/api),
 ## Alcance de esta versión
 
 Admite hasta 16 suscripciones de solo lectura, además de los festivos. El importador admite eventos de día completo o con hora, eventos de varios días, UTC y un conjunto de zonas habituales que incluye Europa/Madrid. Expande reglas simples diarias, semanales, mensuales y anuales desde aproximadamente un año antes hasta dos años después del día actual. Reglas con filtros como `BYDAY`, excepciones `RECURRENCE-ID`, valores `DURATION` y zonas personalizadas pueden dejar eventos incompletos. El pie del panel indica el tipo de problema y, cuando afecta a una sola fuente, su nombre. Un aviso de importación y un error de descarga pueden aparecer a la vez.
+
+## Licencia
+
+El código del mod se distribuye bajo la licencia [MIT](LICENSE).
