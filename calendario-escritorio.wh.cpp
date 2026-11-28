@@ -3,6 +3,8 @@
 // @name            Calendario de escritorio
 // @description     Calendarios y eventos en tu escritorio
 // @version         1.0
+// @author          SharkIT-sys
+// @github          https://github.com/SharkIT-sys
 // @license         MIT
 // @include         explorer.exe
 // @architecture    x86-64
