@@ -1,0 +1,2 @@
+# Conservar los calendarios de prueba tal como los publica su proveedor.
+tests/fixtures/*.ics -text -whitespace
