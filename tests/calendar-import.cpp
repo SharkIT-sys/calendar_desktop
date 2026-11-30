@@ -1,9 +1,42 @@
-#include "../calendario-escritorio.wh.cpp"
+#define NOMINMAX
+#include <windows.h>
+
+DWORD WINAPI TestEnumDynamicTimeZoneInformation(DWORD, PDYNAMIC_TIME_ZONE_INFORMATION);
+BOOL WINAPI TestTzSpecificLocalTimeToSystemTimeEx(const DYNAMIC_TIME_ZONE_INFORMATION*,
+                                                const SYSTEMTIME*, LPSYSTEMTIME);
+LANGID WINAPI TestGetUserDefaultUILanguage();
+#define EnumDynamicTimeZoneInformation TestEnumDynamicTimeZoneInformation
+#define TzSpecificLocalTimeToSystemTimeEx TestTzSpecificLocalTimeToSystemTimeEx
+#define GetUserDefaultUILanguage TestGetUserDefaultUILanguage
+#include "../desktop-calendar.wh.cpp"
+#undef EnumDynamicTimeZoneInformation
+#undef TzSpecificLocalTimeToSystemTimeEx
+#undef GetUserDefaultUILanguage
 
 #include <cassert>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+
+unsigned enumerationCalls, conversionCalls, cancelOnConversion;
+bool missingTimeZone;
+
+DWORD WINAPI TestEnumDynamicTimeZoneInformation(DWORD index, PDYNAMIC_TIME_ZONE_INFORMATION zone) {
+    ++enumerationCalls;
+    return missingTimeZone ? ERROR_NO_MORE_ITEMS : EnumDynamicTimeZoneInformation(index, zone);
+}
+
+BOOL WINAPI TestTzSpecificLocalTimeToSystemTimeEx(const DYNAMIC_TIME_ZONE_INFORMATION* zone,
+                                                const SYSTEMTIME* local, LPSYSTEMTIME utc) {
+    if (++conversionCalls == cancelOnConversion) assert(SetEvent(stopEvent));
+    return TzSpecificLocalTimeToSystemTimeEx(zone, local, utc);
+}
+
+LANGID WINAPI TestGetUserDefaultUILanguage() {
+    wchar_t language[8]{};
+    GetEnvironmentVariableW(L"DESKTOP_CALENDAR_TEST_LANGUAGE", language, int(std::size(language)));
+    return MAKELANGID(std::wcscmp(language, L"es") == 0 ? LANG_SPANISH : LANG_ENGLISH, SUBLANG_DEFAULT);
+}
 
 namespace {
 std::string IcalDate(sys_days day, int minute = -1, int second = 0) {
@@ -236,15 +269,101 @@ void TestExceptions() {
     std::cout << "PASS: recurrence replacements, cancellations, ordering, revisions, all-day, ranges, DST and limits\n";
 }
 
+void TestTimeZonesAndCancellation() {
+    const auto day = Today() - days{366};
+    const auto series = Entry("UID:cached\r\nDTSTART;TZID=Europe/Madrid:" + IcalDate(day, 540) +
+        "\r\nDTEND;TZID=Europe/Madrid:" + IcalDate(day, 600) +
+        "\r\nRRULE:FREQ=DAILY;COUNT=1098;UNTIL=" + IcalDate(day + days{1097}, 540) +
+        "\r\nRDATE;TZID=Europe/Madrid:" + IcalDate(day + days{3}, 540) +
+        "\r\nEXDATE;TZID=Europe/Madrid:" + IcalDate(day + days{4}, 540) + "\r\n");
+    const auto override = Entry("UID:cached\r\nRECURRENCE-ID;TZID=Europe/Madrid:" + IcalDate(day + days{5}, 540) +
+        "\r\nDTSTART;TZID=Europe/Madrid:" + IcalDate(day + days{5}, 660) + "\r\n");
+    enumerationCalls = conversionCalls = 0;
+    TimeZoneCache cache;
+    assert(ParseDate(IcalDate(day, 540), cache, "Europe/Madrid").valid);
+    const auto oneLookup = enumerationCalls;
+    assert(oneLookup > 0 && cache.size() == 1);
+    auto feed = Import(series + override);
+    assert(feed.events.size() == 1097);
+    assert(conversionCalls > 1098);
+    assert(enumerationCalls == 2 * oneLookup); // One lookup for the entire parse.
+    Import(series + override);
+    assert(enumerationCalls == 3 * oneLookup); // Each parse owns a fresh cache.
+
+    missingTimeZone = true;
+    cache.clear();
+    enumerationCalls = 0;
+    for (int index = 0; index < 100; ++index)
+        assert(!ParseDate(IcalDate(day, 540), cache, "Europe/Madrid").valid);
+    assert(enumerationCalls == 1); // A missing Windows zone is also cached.
+    missingTimeZone = false;
+
+    stopEvent = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+    assert(stopEvent);
+    Feed cancelled;
+    const auto body = "BEGIN:VCALENDAR\r\n" + series + "END:VCALENDAR\r\n";
+    assert(!ParseCalendar(body, cancelled) && cancelled.events.empty());
+    assert(ResetEvent(stopEvent));
+    conversionCalls = 0;
+    cancelOnConversion = 300;
+    assert(!ParseCalendar(body, cancelled));
+    assert(StopRequested() && conversionCalls < 600);
+    assert(!(cancelled.issues & UnsupportedRule));
+
+    // Cancellation during the component-reading phase, before expansion begins.
+    assert(ResetEvent(stopEvent));
+    conversionCalls = 0;
+    cancelOnConversion = 300;
+    std::string components = "BEGIN:VCALENDAR\r\n";
+    for (int index = 0; index < 2000; ++index)
+        components += Entry("DTSTART;TZID=Europe/Madrid:" + IcalDate(day, 540) + "\r\n");
+    components += "END:VCALENDAR\r\n";
+    Feed stoppedComponents;
+    assert(!ParseCalendar(components, stoppedComponents));
+    assert(StopRequested() && conversionCalls < 600 && stoppedComponents.events.empty());
+    cancelOnConversion = 0;
+    assert(CloseHandle(stopEvent));
+    stopEvent = nullptr;
+    Import(series + override); // Cancellation does not poison a subsequent parse.
+    std::cout << "PASS: per-parse time-zone cache, failed lookups and cancellation during reading/expansion\n";
+}
+
+void TestLocalization() {
+    for (PCWSTR locale : {L"en-US", L"es-ES", L"fr-FR", L"ja-JP"}) {
+        const auto months = LocaleNames(LOCALE_SMONTHNAME1, EnglishMonths, locale);
+        const auto weekdays = LocaleNames(LOCALE_SSHORTESTDAYNAME1, EnglishWeekdays, locale);
+        for (size_t index = 0; index < months.size(); ++index) {
+            wchar_t expected[128]{};
+            assert(GetLocaleInfoEx(locale, LOCALE_SMONTHNAME1 + LCTYPE(index), expected, 128));
+            assert(months[index] == expected);
+        }
+        for (size_t index = 0; index < weekdays.size(); ++index) {
+            wchar_t expected[128]{};
+            assert(GetLocaleInfoEx(locale, LOCALE_SSHORTESTDAYNAME1 + LCTYPE(index), expected, 128));
+            assert(weekdays[index] == expected);
+        }
+    }
+    assert(LocaleNames(LOCALE_SMONTHNAME1, EnglishMonths, L"invalid-locale")[0] == L"January");
+    const bool spanish = PRIMARYLANGID(TestGetUserDefaultUILanguage()) == LANG_SPANISH;
+    assert(std::wstring(UiText(L"Today", L"Hoy")) == (spanish ? L"Hoy" : L"Today"));
+    assert(EventTitle("") == (spanish ? L"Sin título" : L"Untitled"));
+    assert(std::wstring(ModeNames[1]) == (spanish ? L"Mes" : L"Month"));
+    Settings settings{};
+    assert(SourcesForYear(settings, 2026).empty());
+    settings.municipality = L"28079";
+    assert(SourcesForYear(settings, 2026)[0].name == (spanish ? L"Festivo" : L"Holiday"));
+    std::cout << "PASS: locale month/weekdays, English fallback, localized labels and network-off defaults\n";
+}
+
 void TestHeader() {
     SYSTEMTIME local{};
     local.wHour = 15; local.wMinute = 38; local.wMonth = 11; local.wYear = 2026;
     View view;
     for (Mode mode : {Mode::Compact, Mode::Month, Mode::Week, Mode::Day, Mode::Year}) {
         view.ChangeMode(mode); view.Select(sys_days(year{2026}/December/31));
-        assert(HeaderClock(local, view.month) == L"15:38 Diciembre 2026");
+        assert(HeaderClock(local, view.month) == L"15:38 " + MonthNames[11] + L" 2026");
         view.Navigate(1);
-        assert(HeaderClock(local, view.month) == (mode == Mode::Year ? L"15:38 Diciembre 2027" : L"15:38 Enero 2027"));
+        assert(HeaderClock(local, view.month) == L"15:38 " + MonthNames[mode == Mode::Year ? 11 : 0] + L" 2027");
     }
     HDC dc = CreateCompatibleDC(nullptr); assert(dc);
     for (int dpi : {96, 120, 144, 192}) for (int width : {300, 320, 390, 500, 1200}) {
@@ -301,6 +420,14 @@ void TestToolbarAndLock() {
             assert(layout.today.right == layout.next.left);
             assert(layout.next.right == layout.refresh.left);
             assert(layout.refresh.right < layout.lock.left);
+            SelectObject(dc, width < 420 ? tiny : small);
+            SIZE todaySize{}, lockSize{};
+            const auto todayText = UiText(L"Today", L"Hoy");
+            const auto lockText = width < 420 ? UiText(L"Lock", L"Bloq.") : UiText(L"Lock", L"Bloqueo");
+            assert(GetTextExtentPoint32W(dc, todayText, int(std::wcslen(todayText)), &todaySize));
+            assert(GetTextExtentPoint32W(dc, lockText, int(std::wcslen(lockText)), &lockSize));
+            assert(todaySize.cx <= MulDiv(layout.today.right - layout.today.left, dpi, 96));
+            assert(lockSize.cx <= MulDiv(layout.lock.right - layout.lock.left - 16, dpi, 96));
             for (int index = 0; index < 5; ++index) {
                 const auto area = layout.Tab(index);
                 assert(area.right > area.left);
@@ -479,12 +606,46 @@ void TestRefreshAnimation() {
 }
 }
 
+DWORD WINAPI ToolLifecycleWatchdog(void* event) {
+    if (WaitForSingleObject(static_cast<HANDLE>(event), 15000) != WAIT_OBJECT_0) {
+        std::fputs("Tool lifecycle did not finish within 15 seconds\n", stderr);
+        ExitProcess(1);
+    }
+    return 0;
+}
+
+void TestToolLifecycle() {
+    HANDLE completed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    assert(completed);
+    HANDLE watchdog = CreateThread(nullptr, 0, ToolLifecycleWatchdog, completed, 0, nullptr);
+    assert(watchdog);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        assert(WhTool_ModInit());
+        assert(widget && uiThread && fetchThread);
+        assert(WaitForSingleObject(readyEvent, 0) == WAIT_OBJECT_0);
+        WhTool_ModSettingsChanged();
+        WhTool_ModUninit();
+        assert(!widget && !uiThread && !fetchThread && !stopEvent && !wakeEvent && !readyEvent);
+        assert(feeds.empty());
+        WNDCLASSW windowClass{};
+        assert(!GetClassInfoW(GetModuleHandleW(nullptr), WindowClass, &windowClass));
+    }
+    assert(SetEvent(completed));
+    assert(WaitForSingleObject(watchdog, INFINITE) == WAIT_OBJECT_0);
+    assert(CloseHandle(watchdog) && CloseHandle(completed));
+    std::cout << "PASS: tool initialization, settings callbacks, thread joins and window-class cleanup\n";
+}
+
 int main() {
+    std::cout << std::unitbuf;
     TestExceptions();
+    TestTimeZonesAndCancellation();
+    TestLocalization();
     TestHeader();
     TestOverflow();
     TestToolbarAndLock();
     TestCompactIndicators();
     TestMadridHolidays();
     TestRefreshAnimation();
+    TestToolLifecycle();
 }

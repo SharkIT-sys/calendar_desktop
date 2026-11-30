@@ -1,0 +1,158 @@
+// Render the current widget with demonstration data, without loading Windhawk
+// settings, opening subscriptions or capturing anything from the desktop.
+#define NOMINMAX
+#include <windows.h>
+
+BOOL WINAPI CapturePreview(HWND, HDC, const POINT*, const SIZE*, HDC, const POINT*,
+                           COLORREF, const BLENDFUNCTION*, DWORD);
+LANGID WINAPI PreviewLanguage();
+#define UpdateLayeredWindow CapturePreview
+#define GetUserDefaultUILanguage PreviewLanguage
+#include "../desktop-calendar.wh.cpp"
+#undef UpdateLayeredWindow
+#undef GetUserDefaultUILanguage
+
+#include <gdiplus.h>
+#include <cassert>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+
+namespace {
+std::filesystem::path outputFile;
+CLSID pngEncoder;
+bool captured;
+
+void AddEvent(Feed& feed, unsigned month, unsigned day, int minute,
+              std::wstring title, int durationDays = 1) {
+    const auto date = sys_days(year{2026} / std::chrono::month(month) / std::chrono::day(day));
+    feed.events.push_back({date, date + days{durationDays}, minute, std::move(title)});
+}
+
+void LoadDemoData(View& view) {
+    view.config = {100, 390, 520, 15, Mode::Compact,
+        RGB(23, 29, 41), RGB(238, 244, 255), RGB(130, 217, 205),
+        {{L"Trabajo", L"demo:work", RGB(130, 217, 205)},
+         {L"Personal", L"demo:personal", RGB(190, 165, 255)}},
+        L"", L"demo:holidays", RGB(255, 117, 117), true, true, true};
+    view.width = view.config.width;
+    view.height = view.config.height;
+    view.dpi = 144;
+    view.Select(sys_days(year{2026} / November / 9));
+
+    Feed work{L"demo:work", {}}, personal{L"demo:personal", {}}, holidays{L"demo:holidays", {}};
+    AddEvent(work, 11, 3, 600, L"Revisión del proyecto");
+    AddEvent(work, 11, 5, 690, L"Preparar documentación");
+    AddEvent(work, 11, 9, 570, L"Reunión de equipo");
+    AddEvent(work, 11, 9, 960, L"Revisión del calendario");
+    AddEvent(personal, 11, 9, 1110, L"Actividad personal");
+    AddEvent(work, 11, 10, 630, L"Planificación semanal");
+    AddEvent(work, 11, 11, 600, L"Entrega del proyecto");
+    AddEvent(work, 11, 12, 660, L"Revisión de tareas");
+    AddEvent(personal, 11, 12, 1080, L"Clase de fotografía");
+    AddEvent(work, 11, 13, 720, L"Cierre de la semana");
+    AddEvent(personal, 11, 14, -1, L"Excursión");
+    AddEvent(personal, 11, 15, 780, L"Comida familiar");
+    for (int index = 0; index < 12; ++index)
+        AddEvent(work, 11, 17, 540 + index * 30, L"Tarea de ejemplo " + std::to_wstring(index + 1));
+    AddEvent(work, 11, 19, 600, L"Seguimiento");
+    AddEvent(personal, 11, 21, -1, L"Viaje", 2);
+    AddEvent(work, 11, 24, 690, L"Organizar la próxima entrega");
+    AddEvent(personal, 11, 27, 1020, L"Recordatorio");
+    for (unsigned month = 1; month <= 12; ++month)
+        if (month != 11) AddEvent(work, month, 12, 600, L"Revisión mensual");
+
+    std::ifstream input(std::filesystem::path(__FILE__).parent_path() / "fixtures" / "madrid-2026.ics",
+                        std::ios::binary);
+    assert(input);
+    const std::string calendar{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    assert(ParseCalendar(calendar, holidays));
+    feeds = {std::move(work), std::move(personal), std::move(holidays)};
+}
+}
+
+LANGID WINAPI PreviewLanguage() {
+    return MAKELANGID(LANG_SPANISH, SUBLANG_SPANISH_MODERN);
+}
+
+BOOL WINAPI CapturePreview(HWND window, HDC, const POINT*, const SIZE* size, HDC source,
+                           const POINT*, COLORREF, const BLENDFUNCTION*, DWORD) {
+    DIBSECTION section{};
+    assert(GetObjectW(GetCurrentObject(source, OBJ_BITMAP), sizeof(section), &section) == sizeof(section));
+    assert(section.dsBm.bmBits && section.dsBm.bmBitsPixel == 32);
+    assert(section.dsBm.bmWidth == size->cx && section.dsBm.bmHeight == size->cy);
+    std::vector<DWORD> pixels(size_t(size->cx) * size->cy);
+    std::memcpy(pixels.data(), section.dsBm.bmBits, pixels.size() * sizeof(DWORD));
+
+    // Use the real window region to preserve its rounded corners in the PNG.
+    HRGN region = CreateRectRgn(0, 0, 0, 0);
+    assert(region);
+    if (GetWindowRgn(window, region) != ERROR) {
+        for (int y = 0; y < size->cy; ++y) for (int x = 0; x < size->cx; ++x)
+            if (!PtInRegion(region, x, y)) pixels[size_t(y) * size->cx + x] = 0;
+    }
+    DeleteObject(region);
+    Gdiplus::Bitmap bitmap(size->cx, size->cy, size->cx * 4, PixelFormat32bppPARGB,
+                           reinterpret_cast<BYTE*>(pixels.data()));
+    assert(bitmap.GetLastStatus() == Gdiplus::Ok);
+    assert(bitmap.Save(outputFile.c_str(), &pngEncoder, nullptr) == Gdiplus::Ok);
+    captured = true;
+    return TRUE;
+}
+
+int wmain(int argc, wchar_t** argv) {
+    assert(argc == 2);
+    const std::filesystem::path directory(argv[1]);
+    assert(std::filesystem::is_directory(directory));
+    Gdiplus::GdiplusStartupInput startup;
+    ULONG_PTR token{};
+    assert(Gdiplus::GdiplusStartup(&token, &startup, nullptr) == Gdiplus::Ok);
+    UINT count{}, bytes{};
+    assert(Gdiplus::GetImageEncodersSize(&count, &bytes) == Gdiplus::Ok);
+    std::vector<BYTE> encoderData(bytes);
+    auto* encoders = reinterpret_cast<Gdiplus::ImageCodecInfo*>(encoderData.data());
+    assert(Gdiplus::GetImageEncoders(count, bytes, encoders) == Gdiplus::Ok);
+    bool pngFound = false;
+    for (UINT index = 0; index < count; ++index) {
+        if (std::wcscmp(encoders[index].MimeType, L"image/png") == 0) {
+            pngEncoder = encoders[index].Clsid;
+            pngFound = true;
+        }
+    }
+    assert(pngFound);
+
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    constexpr PCWSTR previewClass = L"DesktopCalendar.DocumentationPreview";
+    WNDCLASSW windowClass{};
+    windowClass.lpfnWndProc = WindowProc;
+    windowClass.hInstance = GetModuleHandleW(nullptr);
+    windowClass.lpszClassName = previewClass;
+    assert(RegisterClassW(&windowClass));
+    const wchar_t* filenames[] = {L"vista-compacta.png", L"vista-mes.png", L"vista-semana.png",
+                                  L"vista-dia.png", L"vista-ano.png"};
+    for (int index = 0; index < 5; ++index) {
+        View view{};
+        LoadDemoData(view);
+        view.ChangeMode(Mode(index));
+        outputFile = directory / filenames[index];
+        HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            previewClass, L"Desktop Calendar preview", WS_POPUP, 0, 0,
+            view.Scale(view.width), view.Scale(view.height), nullptr, nullptr,
+            windowClass.hInstance, &view);
+        assert(window);
+        HRGN region = CreateRoundRectRgn(0, 0, view.Scale(view.width) + 1,
+            view.Scale(view.height) + 1, view.Scale(24), view.Scale(24));
+        assert(region && SetWindowRgn(window, region, FALSE));
+        captured = false;
+        InvalidateRect(window, nullptr, FALSE);
+        Paint(window, view);
+        assert(captured && std::filesystem::file_size(outputFile) > 1000);
+        assert(DestroyWindow(window));
+        std::wcout << L"Rendered " << outputFile.filename().wstring() << L'\n';
+    }
+    assert(UnregisterClassW(previewClass, windowClass.hInstance));
+    feeds.clear();
+    Gdiplus::GdiplusShutdown(token);
+}

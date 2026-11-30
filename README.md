@@ -1,8 +1,89 @@
-# Calendario de escritorio para Windhawk
+# Desktop Calendar for Windhawk
 
-Widget para Windows 11 x64 con cinco vistas y actualización automática de suscripciones iCalendar.
+A Windows 11 desktop calendar with five views and automatic refresh of read-only iCalendar subscriptions. It runs in a dedicated Windhawk tool process, independent of File Explorer. English is the fallback UI language, with Spanish controls on Spanish Windows installations. Month and weekday names follow the user's regional settings.
+
+## Screenshots
+
+These screenshots show the current version's Spanish interface, rendered at 150% scale with demonstration events and the public Madrid 2026 holiday fixture.
+
+| Compact | Month | Week |
+| --- | --- | --- |
+| ![Compact view](docs/images/vista-compacta.png) | ![Month view](docs/images/vista-mes.png) | ![Week view](docs/images/vista-semana.png) |
+
+| Day | Year |
+| --- | --- |
+| ![Day view](docs/images/vista-dia.png) | ![Year view](docs/images/vista-ano.png) |
+
+## Installation
+
+1. Open Windhawk and choose **Create a new mod**.
+2. Replace the sample code with the contents of `desktop-calendar.wh.cpp`.
+3. Select **Compile Mod** or press **Ctrl+B**, then enable the mod. The panel initially appears near the top-right corner of the primary monitor.
+4. In **Settings → Calendars**, enter a name, subscription URL and color. Add one row per calendar and save.
+
+Disable the mod in Windhawk to remove the widget. The tool launcher follows the [official Windhawk tool-mod pattern](https://github.com/ramensoftware/windhawk/wiki/Mods-as-tools:-Running-mods-in-a-dedicated-process), including the single-instance mutex. No specific architecture is required; local checks cover both x86 and x64.
+
+## Calendar subscriptions
+
+| Source | URL to enter |
+| --- | --- |
+| Google Calendar | The **Secret address in iCal format** from **Settings → Integrate calendar**. [Google help](https://support.google.com/calendar/answer/37648) |
+| iCloud | The **Public Calendar** link in the calendar's sharing options. Anyone with this link can read the events. [Apple help](https://support.apple.com/en-gb/guide/icloud/mm6b1a9479/icloud) |
+| Other subscriptions | An HTTPS or webcal URL that returns iCalendar data. webcal is requested over HTTPS. |
+
+URLs are stored in Windhawk's local settings. Keep private calendar links secret, including when exporting or sharing settings.
+
+## Use and appearance
+
+- Use the tabs to choose **Compact**, **Month**, **Week**, **Day** or **Year**. **Initial view** selects the view opened when the mod loads. Narrow panels use shorter tab labels.
+- **Show clock in the header** is enabled by default. It shows local time and the full month and year being viewed, centered in the selection color. The font adapts to the available width. Disable it to show the view title instead.
+- Enable **Lock** to prevent dragging, clicks and wheel navigation. The unlock control stays available and the state is remembered across restarts. Clock and automatic refresh continue while locked.
+- **Compact** shows colored event dots and the selected day's agenda. **Month** shows colored event labels. Both display `+N` when more events exist than fit in a cell.
+- **Week** shows Monday through Sunday with the selected date's agenda below. **Day** shows events in time order. **Year** shows twelve months; select a date to open its month.
+- Use the upper arrows to move by the current view's period and **Today** to return to the current date. Scroll the agenda or use its arrows to see more events. Drag the header to move the panel during the session.
+- Select **↻** to refresh. The icon rotates during manual and automatic refreshes. Failed downloads keep the last valid result for that subscription in memory while the mod remains active. Download failures and import issues are logged in Windhawk.
+- Configure opacity (0–100%), width (300–1200 px at 96 DPI), height (390–1100 px at 96 DPI), background, text, selection and calendar colors. The panel is limited to the monitor's work area. Colors use `#RRGGBB`.
+- **Apply transparency → Background only** keeps text and indicators opaque; **Entire widget** fades the whole panel. If 0% makes the panel invisible in the latter mode, change its opacity in Windhawk.
+
+## Holidays
+
+In **Settings → Holidays**, enter the five-digit Spanish INE municipality code, such as `28079` for Madrid. This is a municipality identifier, not a postal code. The widget requests the previous, current and next year and highlights the published holidays. Select a holiday to see its name at the start of the agenda.
+
+An **Alternative holiday URL** replaces the municipality source and can be used for other locations. Leave both fields empty to disable holiday subscriptions. **Highlight Sundays** works without a subscription and uses the holiday color.
+
+Municipal calendars come from [festivos.io](https://festivos.io/api), with data licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Local holiday coverage depends on the municipality and the published year; see [coverage](https://festivos.io/cobertura).
+
+## Network access
+
+Network access is **off by default**: every calendar URL, the alternative holiday URL and the municipality code are empty. When configured, the widget sends HTTPS GET requests to each user-entered calendar URL and, if present, the alternative holiday URL. Otherwise, a valid municipality code enables **three requests per refresh** to `https://festivos.io/v1/<year>/municipio/<INE-code>.ics`, for the previous, current and next year. The code and year are sent to festivos.io, revealing the approximate location. Calendar requests include their URL path and query, including any private access token. Requests occur on load, after settings changes, on manual refresh and every **15 minutes** by default (minimum **5 minutes**). WinHTTP uses automatic proxy detection, disables cookies and authentication, and sends the user agent `desktop-calendar/1.0`. Each response is limited to **8 MiB** of iCalendar text, parsed for display and never executed. **Clear all subscription URLs and the municipality code to stop further network access.**
+
+## Import support and limits
+
+Supports up to 16 read-only calendar subscriptions plus holidays. Events may be all-day, timed or span multiple days. UTC and a limited set of common time zones, including Europe/Madrid, are supported. Simple daily, weekly, monthly and yearly recurrence rules expand from about one year before today to two years after today. Each TZID is resolved once per import, and imports and recurrence expansion check for shutdown requests.
+
+Exceptions identified by `UID` and `RECURRENCE-ID` replace or cancel their original occurrence, even when they appear before the series. The newest revision is selected using `SEQUENCE` and `DTSTAMP`. `RANGE=THISANDFUTURE` is supported when dates use the same time-zone and time representation; wall-time shifts happen before conversion to preserve daylight-saving behavior.
+
+Rules with filters such as `BYDAY`, `DURATION` values, custom time zones, malformed exceptions and range changes using incompatible date representations can result in incomplete events. Import issues appear in Windhawk's log rather than in the widget.
+
+## Local checks
+
+With Windhawk installed, run `tests/run.ps1` in PowerShell. The suite compiles and runs on x86 and x64, with English and Spanish controls, using synthetic calendars and a public holiday fixture. It covers recurrence exceptions and cancellations, DST transitions, time-zone caching, cancellation during parsing and expansion, locale names, import limits, navigation, header sizing, labels, event counts, locking and refresh animation. Use `-Architecture x86` or `-Architecture x64` to select one target. Tests do not modify the installed mod or download calendar feeds.
+
+Run `tests/render-previews.ps1` to regenerate the five documentation images using the current GDI renderer, demonstration events and the checked-in holiday fixture. This does not load personal settings or access the network. The PNG files are written to `docs/images`; an existing alternative directory can be selected with `-OutputDirectory`.
+
+## License
+
+The mod code is distributed under the [MIT license](LICENSE).
+
+---
+
+# Español: Calendario de escritorio para Windhawk
+
+Widget para Windows 11 con cinco vistas y actualización automática de suscripciones iCalendar. Se ejecuta en un proceso independiente de Windhawk. Los controles están disponibles en español e inglés; los meses y días siguen la configuración regional de Windows.
 
 ## Capturas de pantalla
+
+Las imágenes corresponden a la versión actual, renderizada al 150 % con eventos de ejemplo y la muestra pública de festivos de Madrid de 2026.
 
 ### Vista compacta
 
@@ -37,7 +118,7 @@ Los doce meses en un solo panel, con festivos y fechas señaladas.
 ## Instalar
 
 1. Abre Windhawk y selecciona **Crear un mod nuevo**.
-2. Sustituye todo el contenido del ejemplo por el de `calendario-escritorio.wh.cpp`.
+2. Sustituye todo el contenido del ejemplo por el de `desktop-calendar.wh.cpp`.
 3. Pulsa **Compilar mod** o **Ctrl+B** y comprueba que el mod esté habilitado. El panel parte de la esquina superior derecha del monitor principal.
 4. En **Configuración → Calendarios**, rellena una fila con nombre, enlace y color. Añade una fila por calendario y guarda.
 
@@ -81,6 +162,10 @@ La opción **Resaltar los domingos** está activada por defecto y funciona aunqu
 
 Los calendarios municipales provienen de [festivos.io](https://festivos.io/api), con datos [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). La cobertura de fiestas locales depende del municipio y de lo publicado para cada año. [Consulta la cobertura](https://festivos.io/cobertura).
 
+## Acceso a la red
+
+El acceso a la red está **desactivado por defecto**: los enlaces de calendarios, el enlace alternativo de festivos y el código municipal están vacíos. Al configurarlos, se envían peticiones HTTPS GET a los enlaces introducidos, incluidos los tokens privados de su ruta o consulta. Un código municipal válido sin enlace alternativo genera **tres peticiones por actualización** a `https://festivos.io/v1/<año>/municipio/<código-INE>.ics`: año anterior, actual y siguiente. Se envían el código y el año a festivos.io, lo que revela la ubicación aproximada. Se consulta al cargar, guardar ajustes, pulsar actualizar y cada **15 minutos** por defecto (mínimo **5 minutos**). WinHTTP usa detección automática de proxy, sin cookies ni autenticación, y el agente `desktop-calendar/1.0`. Cada respuesta admite hasta **8 MiB** de texto iCalendar, que solo se analiza para mostrarlo y nunca se ejecuta. **Vacía todos los enlaces y el código municipal para detener el acceso posterior a la red.**
+
 ## Alcance de esta versión
 
 Admite hasta 16 suscripciones de solo lectura, además de los festivos. El importador admite eventos de día completo o con hora, eventos de varios días, UTC y un conjunto de zonas habituales que incluye Europa/Madrid. Expande reglas simples diarias, semanales, mensuales y anuales desde aproximadamente un año antes hasta dos años después del día actual.
@@ -91,7 +176,9 @@ Reglas con filtros como `BYDAY`, valores `DURATION`, zonas personalizadas y exce
 
 ## Comprobaciones locales
 
-Con Windhawk instalado, ejecuta `tests/run.ps1` desde PowerShell. Las pruebas usan calendarios sintéticos y comprueban excepciones, cancelaciones, cambios de horario de verano, límites de importación, navegación, cabecera y contadores de eventos. No modifican el mod instalado.
+Con Windhawk instalado, ejecuta `tests/run.ps1` desde PowerShell. Las pruebas se compilan y ejecutan en x86 y x64, con controles en español e inglés. Usan calendarios sintéticos y una muestra pública de festivos para comprobar excepciones, cancelaciones, cambios de horario de verano, caché de zonas horarias, interrupción del análisis, nombres regionales, límites de importación, navegación, cabecera y contadores de eventos. No modifican el mod instalado ni descargan calendarios.
+
+Ejecuta `tests/render-previews.ps1` para regenerar las cinco imágenes de la documentación con el renderizador GDI actual, eventos de ejemplo y la muestra de festivos incluida. No carga ajustes personales ni accede a la red. Los PNG se guardan en `docs/images`; puedes elegir otra carpeta existente con `-OutputDirectory`.
 
 ## Licencia
 
