@@ -4,7 +4,7 @@ A Windows 11 desktop calendar with five views and automatic refresh of read-only
 
 ## Screenshots
 
-These screenshots show the current version's Spanish interface, rendered at 150% scale with demonstration events and weather, and the public Madrid 2026 holiday fixture.
+These previews use the current source's GDI renderer at 150% scale, with a fixed demonstration date/time (9 November 2026, 10:24), demonstration events and synthetic weather, and the public Madrid 2026 holiday fixture. They do not show verified live weather or private subscriptions.
 
 | Compact | Month | Week |
 | --- | --- | --- |
@@ -13,6 +13,20 @@ These screenshots show the current version's Spanish interface, rendered at 150%
 | Day | Year |
 | --- | --- |
 | ![Day view](docs/images/vista-dia.png) | ![Year view](docs/images/vista-ano.png) |
+
+### Six themes
+
+![Compact view in all six themes](docs/images/galeria-temas.png)
+
+[Browse all 30 theme/view previews](docs/images/themes).
+
+### Weather details and custom header
+
+The hover card below uses synthetic readings. The custom header demonstrates independent clock/date colors and sizes; both are rendered by the application.
+
+| Weather details | Custom clock and date colors |
+| --- | --- |
+| ![Weather details with demonstration data](docs/images/detalle-tiempo.png) | ![Custom header colors and sizes](docs/images/cabecera-personalizada.png) |
 
 ## Installation
 
@@ -97,6 +111,8 @@ Rules with filters such as `BYDAY`, `DURATION` values, custom time zones, malfor
 
 ## Local checks
 
+Run `tests/render-gallery.ps1` to regenerate the complete visual inventory: the five main views, all 30 theme/view combinations, the six-theme gallery, the weather hover card and a custom-color header. It uses only fixed demonstration/public fixture data and never modifies the installed mod or opens subscriptions. No image generation service is used; the composition arranges screenshots from the actual GDI renderer.
+
 With Windhawk installed, run `tests/run.ps1` in PowerShell. The suite compiles and runs on x86 and x64, with English and Spanish controls, using synthetic calendars and a public holiday fixture. It covers recurrence exceptions and cancellations, DST transitions, time-zone caching, cancellation during parsing and expansion, locale names, import limits, navigation, header sizing, labels, event counts, locking, refresh animation and the six themes (legacy fallback, live changes, contrast and preservation of custom settings). Use `-Architecture x86` or `-Architecture x64` to select one target. Tests do not modify the installed mod or download calendar feeds.
 
 Header tests also cover custom date formats, independent font sizes and scaling from 96 to 192 DPI. Weather tests cover coordinate validation, disabled network access, units, JSON scope and malformed/null data, stale readings, retention after failure and rejection of results for old settings. Default tests use synthetic weather data and make no weather requests.
@@ -119,7 +135,7 @@ Widget para Windows 11 con cinco vistas y actualización automática de suscripc
 
 ## Capturas de pantalla
 
-Las imágenes corresponden a la versión actual, renderizada al 150 % con eventos y tiempo meteorológico de ejemplo y la muestra pública de festivos de Madrid de 2026.
+Estas previsualizaciones usan el renderizador GDI del fuente actual al 150 %, con fecha/hora fija de demostración (9 de noviembre de 2026, 10:24), eventos y tiempo sintéticos y la muestra pública de festivos de Madrid de 2026. No muestran meteorología real verificada ni suscripciones privadas.
 
 ### Vista compacta
 
@@ -150,6 +166,24 @@ Agenda del día con el nombre del festivo cuando corresponde.
 Los doce meses en un solo panel, con festivos y fechas señaladas.
 
 <img src="docs/images/vista-ano.png" alt="Vista anual con los doce meses y los festivos resaltados" width="390">
+
+### Los seis temas
+
+![Vista compacta en los seis temas](docs/images/galeria-temas.png)
+
+[Ver las 30 combinaciones de tema y vista](docs/images/themes).
+
+### Detalles del tiempo
+
+Tarjeta al pasar el ratón, con lecturas meteorológicas sintéticas de demostración.
+
+<img src="docs/images/detalle-tiempo.png" alt="Tarjeta del tiempo con datos de demostración" width="390">
+
+### Cabecera personalizada
+
+Ejemplo de tamaños y colores independientes para la hora y la fecha, sin cambiar la distribución en una fila.
+
+<img src="docs/images/cabecera-personalizada.png" alt="Cabecera con hora verde y fecha naranja personalizadas" width="500">
 
 ## Instalar
 
@@ -241,6 +275,8 @@ Las excepciones `RECURRENCE-ID` se vinculan con su serie mediante `UID`: una mod
 Reglas con filtros como `BYDAY`, valores `DURATION`, zonas personalizadas y excepciones malformadas o cambios de rango con distintas representaciones horarias pueden dejar eventos incompletos. Las incidencias de importación y los errores de descarga se registran en Windhawk sin añadir mensajes al calendario.
 
 ## Comprobaciones locales
+
+Ejecuta `tests/render-gallery.ps1` para regenerar el inventario visual completo: las cinco vistas principales, las 30 combinaciones de tema/vista, la galería de los seis temas, la tarjeta meteorológica y la cabecera con colores personalizados. Solo utiliza datos fijos de demostración y la muestra pública; no modifica el mod instalado ni abre suscripciones. No se usa un generador de imágenes: la composición reúne capturas del renderizador GDI real.
 
 Con Windhawk instalado, ejecuta `tests/run.ps1` desde PowerShell. Las pruebas se compilan y ejecutan en x86 y x64, con controles en español e inglés. Usan calendarios sintéticos y una muestra pública de festivos para comprobar excepciones, cancelaciones, cambios de horario de verano, caché de zonas horarias, interrupción del análisis, nombres regionales, límites de importación, navegación, cabecera, contadores de eventos y los seis temas (compatibilidad con ajustes anteriores, cambios en caliente, contraste y conservación de la personalización). No modifican el mod instalado ni descargan calendarios.
 

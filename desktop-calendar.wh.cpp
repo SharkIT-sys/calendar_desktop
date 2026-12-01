@@ -120,7 +120,10 @@ The mod's code uses the [MIT license](https://github.com/SharkIT-sys/calendar_de
 
 ## Screenshots
 
-The screenshots below show the Spanish interface.
+The previews below show the Spanish interface rendered from the current source,
+with fixed demonstration events, date/time and synthetic weather. They do not
+show verified live weather or private subscriptions. Reproduce the full gallery
+with `tests/render-gallery.ps1` in the project repository.
 
 ### Compact view
 
@@ -141,6 +144,21 @@ The screenshots below show the Spanish interface.
 ### Year view
 
 ![Year view](https://raw.githubusercontent.com/SharkIT-sys/calendar_desktop/main/docs/images/vista-ano.png)
+
+### Six themes
+
+![All six themes](https://raw.githubusercontent.com/SharkIT-sys/calendar_desktop/main/docs/images/galeria-temas.png)
+
+[All 30 theme/view previews](https://github.com/SharkIT-sys/calendar_desktop/tree/main/docs/images/themes).
+
+### Weather details and custom header
+
+Synthetic weather readings in the hover card, followed by independent clock/date
+colors and sizes, both drawn by the actual widget renderer.
+
+![Weather details](https://raw.githubusercontent.com/SharkIT-sys/calendar_desktop/main/docs/images/detalle-tiempo.png)
+
+![Custom header](https://raw.githubusercontent.com/SharkIT-sys/calendar_desktop/main/docs/images/cabecera-personalizada.png)
 
 ## Español
 
