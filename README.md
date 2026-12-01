@@ -4,7 +4,7 @@ A Windows 11 desktop calendar with five views and automatic refresh of read-only
 
 ## Screenshots
 
-These screenshots show the current version's Spanish interface, rendered at 150% scale with demonstration events and the public Madrid 2026 holiday fixture.
+These screenshots show the current version's Spanish interface, rendered at 150% scale with demonstration events and weather, and the public Madrid 2026 holiday fixture.
 
 | Compact | Month | Week |
 | --- | --- | --- |
@@ -36,14 +36,40 @@ URLs are stored in Windhawk's local settings. Keep private calendar links secret
 ## Use and appearance
 
 - Use the tabs to choose **Compact**, **Month**, **Week**, **Day** or **Year**. **Initial view** selects the view opened when the mod loads. Narrow panels use shorter tab labels.
-- **Show clock in the header** is enabled by default. It shows local time and the full month and year being viewed, centered in the selection color. The font adapts to the available width. Disable it to show the view title instead.
+- The header keeps **weather on the left, today's date in the middle and local time on the right, all in the same row**. **Show clock in the header** controls the clock; **Clock size** (12–48 px at 96 DPI) changes it independently of the date and weather.
+- **Date format** controls today's date, including its weekday and day number by default. Use Windows date tokens and quote literal text with single quotes; see the examples below. **Date size** (10–28 px) is independent. **Clock color** and **Date color** each accept `auto` or `#RRGGBB`: automatic clock color follows the theme accent, and automatic date color follows the theme text. Custom colors adapt their contrast without changing the saved values. The viewed month, week, day or year stays on a separate line, so navigation does not change today's date or weather.
+- **Weather** occupies the upper-left corner. Configure latitude and longitude to show the current temperature, condition and icon. Hover for feels-like temperature, today's high/low, humidity, wind and reading age; click to refresh (when unlocked). Location name, Celsius/km/h or Fahrenheit/mph, update interval (5–60 minutes), font, size (10–28 px) and color are editable. `auto` follows the calendar theme; `#RRGGBB` selects a custom weather color whose display contrast adapts to each theme. Custom fonts and sizes may shrink to fit; long labels use an ellipsis. With no coordinates, the header shows a setup hint; disable **Show today's weather** to hide it.
+- The header reserves separate columns for weather, date and time; the viewed period stays below them. Text shrinks or uses an ellipsis to stay within its column. In narrow panels, weather shows the icon and temperature; its full condition remains in the hover card and also appears in the header when it fits. A short date format such as `dd/MM/yyyy` leaves more room. The panel grows vertically when necessary to preserve space for calendar cells and the agenda, within the monitor's work area. Each theme retains its typography, controls and saved colors; changing these sizes never enlarges the calendar's event text.
 - Enable **Lock** to prevent dragging, clicks and wheel navigation. The unlock control stays available and the state is remembered across restarts. Clock and automatic refresh continue while locked.
 - **Compact** shows colored event dots and the selected day's agenda. **Month** shows colored event labels. Both display `+N` when more events exist than fit in a cell.
 - **Week** shows Monday through Sunday with the selected date's agenda below. **Day** shows events in time order. **Year** shows twelve months; select a date to open its month.
 - Use the upper arrows to move by the current view's period and **Today** to return to the current date. Scroll the agenda or use its arrows to see more events. Drag the header to move the panel during the session.
 - Select **↻** to refresh. The icon rotates during manual and automatic refreshes. Failed downloads keep the last valid result for that subscription in memory while the mod remains active. Download failures and import issues are logged in Windhawk.
+- **Settings → Theme** offers six saved choices: **Original**, **Original light**, **Google Calendar light**, **Google Calendar dark**, **Apple Calendar light** and **Apple Calendar dark**. Original is the default and preserves the existing appearance and custom colors. Its light counterpart uses the same layout with a light slate background and your accent adapted for contrast. Google-inspired themes use blue accents, pill tabs and solid event chips; Apple-inspired themes use red accents, segmented tabs and tinted event labels with color bars. All themes support the five views.
+- Switching themes leaves your custom colors, calendar colors, subscriptions, dimensions, clock and opacity settings saved. Background and text settings apply to Original; the accent also applies to Original light. Holiday and event colors remain configurable, with display contrast adjusted in the new themes. Return to Original to restore your custom appearance. Google and Apple styles are visual inspirations, not exact replicas or additional account connections.
 - Configure opacity (0–100%), width (300–1200 px at 96 DPI), height (390–1100 px at 96 DPI), background, text, selection and calendar colors. The panel is limited to the monitor's work area. Colors use `#RRGGBB`.
 - **Apply transparency → Background only** keeps text and indicators opaque; **Entire widget** fades the whole panel. If 0% makes the panel invisible in the latter mode, change its opacity in Windhawk.
+
+## Date format examples
+
+| Format | Example (Spanish regional settings, 1 December 2026) |
+| --- | --- |
+| `dddd, d MMMM yyyy` (default) | martes, 1 diciembre 2026 |
+| `dddd, d 'de' MMMM 'de' yyyy` | martes, 1 de diciembre de 2026 |
+| `dd/MM/yyyy` | 01/12/2026 |
+| `dddd d` | martes 1 |
+| `MMMM yyyy` | diciembre 2026 |
+| `'Today: 'dd/MM` | Today: 01/12 |
+
+`d`/`dd` show the day number; `ddd`/`dddd` the abbreviated/full weekday; `M`/`MM` the month number; `MMM`/`MMMM` its abbreviated/full name; `yy`/`yyyy` the year. Names follow Windows regional settings. An empty or oversized format restores the default. Windows format details: [GetDateFormatEx](https://learn.microsoft.com/en-us/windows/win32/api/datetimeapi/nf-datetimeapi-getdateformatex).
+
+## Weather setup and data
+
+Under **Settings → Weather**, enter decimal coordinates with a dot. Both must be valid: latitude −90…90, longitude −180…180. Coordinates are rounded to three decimal places before sending them. The optional place name remains local. The weather always describes the current day at the configured location, including when you browse a different month. Daily high/low use that location's time zone.
+
+Data comes from [Open-Meteo](https://open-meteo.com/en/docs), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), without an API key or another installed mod. The feature is inspired by [Taskbar Weather by DavidHiFi](https://github.com/ramensoftware/windhawk-mods/blob/main/mods/taskbar-weather.wh.cpp), integrated into this calendar's renderer and themes.
+
+If a weather request fails, the last successful reading for those coordinates and units remains in memory. An asterisk marks a failed refresh or a reading older than 30 minutes or twice the update interval, whichever is longer; the hover card explains it. Changing coordinates or units hides the old reading immediately. Readings are not persisted across restarts. Clearing either coordinate or disabling weather stops subsequent weather requests.
 
 ## Holidays
 
@@ -55,7 +81,11 @@ Municipal calendars come from [festivos.io](https://festivos.io/api), with data 
 
 ## Network access
 
-Network access is **off by default**: every calendar URL, the alternative holiday URL and the municipality code are empty. When configured, the widget sends HTTPS GET requests to each user-entered calendar URL and, if present, the alternative holiday URL. Otherwise, a valid municipality code enables **three requests per refresh** to `https://festivos.io/v1/<year>/municipio/<INE-code>.ics`, for the previous, current and next year. The code and year are sent to festivos.io, revealing the approximate location. Calendar requests include their URL path and query, including any private access token. Requests occur on load, after settings changes, on manual refresh and every **15 minutes** by default (minimum **5 minutes**). WinHTTP uses automatic proxy detection, disables cookies and authentication, and sends the user agent `desktop-calendar/1.0`. Each response is limited to **8 MiB** of iCalendar text, parsed for display and never executed. **Clear all subscription URLs and the municipality code to stop further network access.**
+Network access is **off by default**: calendar URLs, the alternative holiday URL, the municipality code and weather coordinates are empty. Calendar downloads send HTTPS GET requests to each configured calendar URL and, if present, the alternative holiday URL. Otherwise, a valid municipality code enables **three requests per refresh** to `https://festivos.io/v1/<year>/municipio/<INE-code>.ics`, for the previous, current and next year. The code and year reveal the approximate location. Calendar URLs include any private access token. Calendar requests occur on load, settings changes, manual refresh and every **15 minutes** by default (minimum **5**). Each calendar response is limited to **8 MiB**.
+
+Enabled weather with two valid coordinates sends HTTPS GET requests to `https://api.open-meteo.com/v1/forecast`. Its query includes rounded latitude/longitude, selected units and the requested current/daily variables. Open-Meteo also receives the connection's IP address; place name and calendar information are never sent to it. Weather requests occur on load, settings changes, at their own interval (default **10 minutes**, range **5–60**), after one minute on failure, on weather/refresh clicks, resume, time changes and local date changes. Weather responses are limited to **64 KiB** of JSON. Downloads run outside the UI thread, retain the previous valid result on failure and reject results for changed coordinates or units.
+
+Both services use WinHTTP with automatic proxy detection, no cookies or authentication, and user agent `desktop-calendar/1.0`. Downloaded text is only parsed, never executed. **To stop all subsequent requests, clear subscription URLs and the municipality code, and clear either weather coordinate or disable weather.**
 
 ## Import support and limits
 
@@ -67,9 +97,15 @@ Rules with filters such as `BYDAY`, `DURATION` values, custom time zones, malfor
 
 ## Local checks
 
-With Windhawk installed, run `tests/run.ps1` in PowerShell. The suite compiles and runs on x86 and x64, with English and Spanish controls, using synthetic calendars and a public holiday fixture. It covers recurrence exceptions and cancellations, DST transitions, time-zone caching, cancellation during parsing and expansion, locale names, import limits, navigation, header sizing, labels, event counts, locking and refresh animation. Use `-Architecture x86` or `-Architecture x64` to select one target. Tests do not modify the installed mod or download calendar feeds.
+With Windhawk installed, run `tests/run.ps1` in PowerShell. The suite compiles and runs on x86 and x64, with English and Spanish controls, using synthetic calendars and a public holiday fixture. It covers recurrence exceptions and cancellations, DST transitions, time-zone caching, cancellation during parsing and expansion, locale names, import limits, navigation, header sizing, labels, event counts, locking, refresh animation and the six themes (legacy fallback, live changes, contrast and preservation of custom settings). Use `-Architecture x86` or `-Architecture x64` to select one target. Tests do not modify the installed mod or download calendar feeds.
+
+Header tests also cover custom date formats, independent font sizes and scaling from 96 to 192 DPI. Weather tests cover coordinate validation, disabled network access, units, JSON scope and malformed/null data, stale readings, retention after failure and rejection of results for old settings. Default tests use synthetic weather data and make no weather requests.
 
 Run `tests/render-previews.ps1` to regenerate the five documentation images using the current GDI renderer, demonstration events and the checked-in holiday fixture. This does not load personal settings or access the network. The PNG files are written to `docs/images`; an existing alternative directory can be selected with `-OutputDirectory`.
+
+Add `-AllThemes` to render all 30 theme/view combinations into one subdirectory per theme. `-Width`, `-Height` and `-Dpi` select the preview dimensions and scaling (defaults: 390 × 520 at 144 DPI). `-Opacity` and `-OpacityMode background|total` exercise transparency (default: 100%, background only), including alpha-channel checks. The preview clock and date are fixed for repeatable comparisons. Use a separate output directory to keep the original documentation screenshots.
+
+`-ClockSize`, `-DateSize` and `-WeatherSize` exercise the independent sizes; `-ClockColor` and `-DateColor` accept `auto` or `#RRGGBB`. `-WeatherCard` renders the details card. The demo weather is synthetic, including its place label, and never fetched. Preview height may grow to preserve calendar space, as in the actual panel.
 
 ## License
 
@@ -83,7 +119,7 @@ Widget para Windows 11 con cinco vistas y actualización automática de suscripc
 
 ## Capturas de pantalla
 
-Las imágenes corresponden a la versión actual, renderizada al 150 % con eventos de ejemplo y la muestra pública de festivos de Madrid de 2026.
+Las imágenes corresponden a la versión actual, renderizada al 150 % con eventos y tiempo meteorológico de ejemplo y la muestra pública de festivos de Madrid de 2026.
 
 ### Vista compacta
 
@@ -137,7 +173,10 @@ Los enlaces se guardan en los ajustes locales de Windhawk. Conserva en privado l
 ## Uso y personalización
 
 - Usa las pestañas para cambiar de vista. El ajuste **Vista inicial** indica cuál se abre al cargar el mod.
-- **Mostrar reloj en la cabecera** está activado por defecto. Muestra la hora local y el mes completo y año que estás consultando, por ejemplo `22:00 Octubre 2026`, centrados sobre el calendario y con una letra mayor. El reloj y el periodo usan el color de selección; el tamaño del texto se ajusta al ancho disponible. Desactívalo para recuperar el título de la vista.
+- La cabecera mantiene **el tiempo a la izquierda, la fecha actual en el centro y la hora local a la derecha, en la misma fila**. **Mostrar reloj en la cabecera** controla el reloj; **Tamaño de la hora** admite 12–48 px a 96 DPI, independientemente de los demás textos.
+- **Formato de la fecha** permite decidir qué muestra la fecha actual: día de la semana, número, mes, año, orden y texto adicional. **Tamaño de la fecha** admite 10–28 px. **Color de la hora** y **Color de la fecha** admiten, por separado, `auto` o `#RRGGBB`: el automático de la hora sigue el acento del tema y el de la fecha sigue el texto del tema. El contraste de los colores personalizados se adapta sin modificar el valor guardado. El periodo consultado aparece en otra línea, por lo que navegar no cambia la fecha actual ni el tiempo de hoy.
+- **Tiempo meteorológico** ocupa la esquina superior izquierda con icono, temperatura y estado. En sus ajustes puedes cambiar latitud, longitud, nombre del lugar, unidades, intervalo (5–60 minutos), fuente, tamaño (10–28 px) y color. `auto` sigue el tema; `#RRGGBB` permite elegir un color cuyo contraste se adapta sin modificar el valor guardado. Al pasar el ratón aparecen sensación térmica, máxima y mínima de hoy, humedad, viento y antigüedad de la consulta. Pulsa para actualizar cuando esté desbloqueado. Sin coordenadas aparece una indicación de configuración; desactiva **Mostrar el tiempo de hoy** para ocultarlo.
+- La cabecera reserva columnas independientes para tiempo, fecha y hora; el periodo se mantiene debajo. Las fuentes se reducen si no caben y los textos muy largos usan puntos suspensivos. En paneles estrechos se muestran el icono y la temperatura; el estado completo permanece en la tarjeta al pasar el ratón y también aparece en la cabecera cuando cabe. Un formato corto, como `dd/MM/yyyy`, deja más espacio. Si hace falta, el panel aumenta de altura para conservar las casillas y la agenda, dentro del área útil del monitor. Los tamaños no modifican las letras de eventos ni los controles de los seis temas.
 - Los botones de navegación y **Bloqueo** comparten la fila de las vistas. En paneles estrechos, **Compacta** y **Semana** aparecen abreviadas como **Cmp** y **Sem**.
 - Activa el selector junto a **Bloqueo** (**Bloq.** en paneles estrechos) para impedir el arrastre y los cambios mediante clics o rueda. El selector permite desbloquearlo y su estado se conserva al reiniciar. El reloj y la actualización automática siguen funcionando.
 - **Compacta** muestra el mes con casillas más altas, un punto de color por evento distribuido en varias filas y la agenda del día seleccionado. Si no caben todos los puntos, `+N` indica los eventos restantes. Los festivos se señalan con el color de la fecha.
@@ -147,8 +186,31 @@ Los enlaces se guardan en los ajustes locales de Windhawk. Conserva en privado l
 - **Año** muestra los doce meses, con indicadores en las fechas con eventos. Pulsa una fecha para abrir su mes.
 - Las flechas superiores avanzan o retroceden un periodo según la vista. **Hoy** vuelve a la fecha actual. Usa las flechas de la agenda cuando haya más eventos de los que caben. Arrastra el título para mover el panel durante la sesión.
 - Pulsa **↻** para actualizar. El mismo icono gira durante la consulta, tanto manual como automática, y se detiene al terminar. No se muestran mensajes ni contadores de suscripciones en el pie. El intervalo automático predeterminado es de 15 minutos. Si falla una consulta, el widget conserva en memoria la última carga válida de esa suscripción mientras el mod sigue activo; el diagnóstico queda en el registro de Windhawk.
+- **Configuración → Tema** ofrece seis opciones que se guardan: **Original**, **Original claro**, **Google Calendar claro**, **Google Calendar oscuro**, **Apple Calendar claro** y **Apple Calendar oscuro**. Original sigue siendo el predeterminado y conserva el aspecto y los colores personalizados. Original claro mantiene la distribución con un fondo claro y adapta tu acento al contraste. Los temas inspirados en Google usan acento azul, pestañas en forma de píldora y etiquetas de eventos de color sólido; los de Apple usan acento rojo, pestañas segmentadas y etiquetas suaves con barras de color. Todos funcionan en las cinco vistas.
+- Cambiar de tema conserva tus colores personalizados, los colores y suscripciones de los calendarios, el tamaño, el reloj y la opacidad. Fondo y texto se aplican a Original; el acento también se aplica a Original claro. Los colores de festivos y eventos siguen siendo configurables y los temas nuevos adaptan su contraste al mostrarlos. Volver a Original recupera tu aspecto personalizado. Google y Apple son inspiraciones visuales, no réplicas exactas ni nuevas conexiones de cuentas.
 - Ajusta la opacidad (0–100 %), el ancho (300–1200 px a 96 DPI), la altura (390–1100 px a 96 DPI), el fondo, el texto, el acento y el color de cada calendario. El panel se limita al área útil del monitor. Las vistas con agenda aprovechan la altura para mostrar más filas. Los colores usan `#RRGGBB`.
 - En **Aplicar transparencia**, elige **Solo al fondo** para conservar la intensidad de fechas, textos e indicadores, o **A todo el widget** para atenuar el panel completo. El 100 % es opaco. Si el panel queda invisible con el 0 % en modo total, cambia la opacidad en Windhawk.
+
+## Formato de fecha editable
+
+| Formato | Ejemplo con región española (1 de diciembre de 2026) |
+| --- | --- |
+| `dddd, d MMMM yyyy` (predeterminado) | martes, 1 diciembre 2026 |
+| `dddd, d 'de' MMMM 'de' yyyy` | martes, 1 de diciembre de 2026 |
+| `dd/MM/yyyy` | 01/12/2026 |
+| `dddd d` | martes 1 |
+| `MMMM yyyy` | diciembre 2026 |
+| `'Hoy: 'dd/MM` | Hoy: 01/12 |
+
+`d`/`dd`: número de día; `ddd`/`dddd`: día de la semana abreviado/completo; `M`/`MM`: mes numérico; `MMM`/`MMMM`: nombre abreviado/completo del mes; `yy`/`yyyy`: año. El texto literal se escribe entre comillas simples. Los nombres siguen la región de Windows. Un formato vacío o de más de 128 caracteres recupera el predeterminado. [Sintaxis de Windows](https://learn.microsoft.com/en-us/windows/win32/api/datetimeapi/nf-datetimeapi-getdateformatex).
+
+## Configurar el tiempo
+
+En **Configuración → Tiempo meteorológico**, introduce las coordenadas con punto decimal: latitud de −90 a 90 y longitud de −180 a 180. Las dos deben ser válidas. Se envían redondeadas a tres decimales. El nombre del lugar es opcional, solo sirve de etiqueta y permanece en el equipo. El tiempo siempre corresponde al día actual del lugar configurado, aunque consultes otro mes; la máxima y mínima usan la zona horaria de ese lugar.
+
+Se utiliza [Open-Meteo](https://open-meteo.com/en/docs), con datos [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), sin clave API ni otro mod instalado. La función toma como referencia [Taskbar Weather, de DavidHiFi](https://github.com/ramensoftware/windhawk-mods/blob/main/mods/taskbar-weather.wh.cpp), integrada en el dibujado y los temas del calendario.
+
+Si una consulta falla, se conserva en memoria la última lectura válida para esas coordenadas y unidades. Un asterisco avisa de un fallo o de datos de más de 30 minutos, o del doble del intervalo si es mayor; la tarjeta lo explica. Cambiar coordenadas o unidades oculta inmediatamente la lectura anterior. No se conserva entre reinicios. Vaciar cualquiera de las coordenadas o desactivar el tiempo detiene las consultas posteriores.
 
 ## Festivos
 
@@ -164,7 +226,11 @@ Los calendarios municipales provienen de [festivos.io](https://festivos.io/api),
 
 ## Acceso a la red
 
-El acceso a la red está **desactivado por defecto**: los enlaces de calendarios, el enlace alternativo de festivos y el código municipal están vacíos. Al configurarlos, se envían peticiones HTTPS GET a los enlaces introducidos, incluidos los tokens privados de su ruta o consulta. Un código municipal válido sin enlace alternativo genera **tres peticiones por actualización** a `https://festivos.io/v1/<año>/municipio/<código-INE>.ics`: año anterior, actual y siguiente. Se envían el código y el año a festivos.io, lo que revela la ubicación aproximada. Se consulta al cargar, guardar ajustes, pulsar actualizar y cada **15 minutos** por defecto (mínimo **5 minutos**). WinHTTP usa detección automática de proxy, sin cookies ni autenticación, y el agente `desktop-calendar/1.0`. Cada respuesta admite hasta **8 MiB** de texto iCalendar, que solo se analiza para mostrarlo y nunca se ejecuta. **Vacía todos los enlaces y el código municipal para detener el acceso posterior a la red.**
+El acceso a la red está **desactivado por defecto**: los enlaces de calendarios, el enlace alternativo de festivos, el código municipal y las coordenadas del tiempo están vacíos. Los calendarios usan peticiones HTTPS GET a los enlaces configurados, incluidos sus tokens privados. Un código INE válido sin enlace alternativo genera **tres peticiones por actualización** a `https://festivos.io/v1/<año>/municipio/<código-INE>.ics`: año anterior, actual y siguiente. El código y el año revelan la ubicación aproximada. Estas consultas se realizan al cargar, guardar ajustes, pulsar actualizar y cada **15 minutos** por defecto (mínimo **5**). Cada calendario admite hasta **8 MiB**.
+
+Con el tiempo activado y ambas coordenadas válidas, se consulta `https://api.open-meteo.com/v1/forecast` mediante HTTPS GET. Se envían latitud y longitud redondeadas, unidades y variables meteorológicas solicitadas; el servicio también recibe la IP de la conexión. El nombre del lugar y los calendarios no se envían a Open-Meteo. Se consulta al cargar, guardar ajustes, cada **10 minutos** por defecto (rango **5–60**), al minuto si falla, al pulsar el tiempo o actualizar, al reanudar el equipo y al cambiar la hora o el día local. Cada respuesta admite hasta **64 KiB** de JSON. Las descargas se realizan fuera del hilo de la interfaz y se descartan resultados de coordenadas o unidades anteriores.
+
+Ambas funciones usan WinHTTP con detección automática de proxy, sin cookies ni autenticación, y el agente `desktop-calendar/1.0`. El contenido se analiza y nunca se ejecuta. **Para detener todas las consultas posteriores, vacía los enlaces y el código municipal, y desactiva el tiempo o vacía cualquiera de sus coordenadas.**
 
 ## Alcance de esta versión
 
@@ -176,9 +242,15 @@ Reglas con filtros como `BYDAY`, valores `DURATION`, zonas personalizadas y exce
 
 ## Comprobaciones locales
 
-Con Windhawk instalado, ejecuta `tests/run.ps1` desde PowerShell. Las pruebas se compilan y ejecutan en x86 y x64, con controles en español e inglés. Usan calendarios sintéticos y una muestra pública de festivos para comprobar excepciones, cancelaciones, cambios de horario de verano, caché de zonas horarias, interrupción del análisis, nombres regionales, límites de importación, navegación, cabecera y contadores de eventos. No modifican el mod instalado ni descargan calendarios.
+Con Windhawk instalado, ejecuta `tests/run.ps1` desde PowerShell. Las pruebas se compilan y ejecutan en x86 y x64, con controles en español e inglés. Usan calendarios sintéticos y una muestra pública de festivos para comprobar excepciones, cancelaciones, cambios de horario de verano, caché de zonas horarias, interrupción del análisis, nombres regionales, límites de importación, navegación, cabecera, contadores de eventos y los seis temas (compatibilidad con ajustes anteriores, cambios en caliente, contraste y conservación de la personalización). No modifican el mod instalado ni descargan calendarios.
+
+La cabecera también se comprueba con formatos personalizados, tamaños independientes y escalas de 96 a 192 DPI. Las pruebas meteorológicas cubren validación de coordenadas, red desactivada, unidades, ámbitos JSON, datos malformados o nulos, antigüedad, conservación tras fallos y descarte de resultados de ajustes anteriores. Usan datos sintéticos sin consultar el tiempo.
 
 Ejecuta `tests/render-previews.ps1` para regenerar las cinco imágenes de la documentación con el renderizador GDI actual, eventos de ejemplo y la muestra de festivos incluida. No carga ajustes personales ni accede a la red. Los PNG se guardan en `docs/images`; puedes elegir otra carpeta existente con `-OutputDirectory`.
+
+Añade `-AllThemes` para generar las 30 combinaciones de tema y vista, con una subcarpeta por tema. `-Width`, `-Height` y `-Dpi` permiten elegir tamaño y escala (por defecto, 390 × 520 a 144 DPI). `-Opacity` y `-OpacityMode background|total` comprueban la transparencia y el canal alfa (por defecto, 100 %, solo al fondo). El reloj y la fecha de las vistas previas son fijos para poder comparar resultados. Usa una carpeta de salida separada para conservar las capturas originales de la documentación.
+
+`-ClockSize`, `-DateSize` y `-WeatherSize` prueban los tamaños independientes; `-ClockColor` y `-DateColor` admiten `auto` o `#RRGGBB`. `-WeatherCard` muestra la tarjeta de detalles. El tiempo y su ubicación son ejemplos sintéticos, sin consultas. La altura de la captura puede aumentar para conservar el espacio del calendario, igual que en el panel real.
 
 ## Licencia
 

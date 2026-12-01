@@ -6,11 +6,14 @@
 BOOL WINAPI CapturePreview(HWND, HDC, const POINT*, const SIZE*, HDC, const POINT*,
                            COLORREF, const BLENDFUNCTION*, DWORD);
 LANGID WINAPI PreviewLanguage();
+void WINAPI PreviewLocalTime(LPSYSTEMTIME);
 #define UpdateLayeredWindow CapturePreview
 #define GetUserDefaultUILanguage PreviewLanguage
+#define GetLocalTime PreviewLocalTime
 #include "../desktop-calendar.wh.cpp"
 #undef UpdateLayeredWindow
 #undef GetUserDefaultUILanguage
+#undef GetLocalTime
 
 #include <gdiplus.h>
 #include <cassert>
@@ -40,6 +43,7 @@ void LoadDemoData(View& view) {
     view.width = view.config.width;
     view.height = view.config.height;
     view.dpi = 144;
+    view.config.dateFormat = L"dddd, d 'de' MMMM 'de' yyyy";
     view.Select(sys_days(year{2026} / November / 9));
 
     Feed work{L"demo:work", {}}, personal{L"demo:personal", {}}, holidays{L"demo:holidays", {}};
@@ -70,6 +74,17 @@ void LoadDemoData(View& view) {
     const std::string calendar{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
     assert(ParseCalendar(calendar, holidays));
     feeds = {std::move(work), std::move(personal), std::move(holidays)};
+    view.config.weather.latitude = L"40.417";
+    view.config.weather.longitude = L"-3.704";
+    view.config.weather.place = L"Madrid · ejemplo";
+    weatherReading = {};
+    weatherReading.key = WeatherKey(view.config.weather);
+    weatherReading.valid = weatherReading.details = weatherReading.daily = true;
+    weatherReading.temperature = 18; weatherReading.feels = 17;
+    weatherReading.high = 21; weatherReading.low = 10;
+    weatherReading.humidity = 58; weatherReading.wind = 12;
+    weatherReading.code = 2;
+    weatherReading.fetched = system_clock::now();
 }
 }
 
@@ -77,14 +92,31 @@ LANGID WINAPI PreviewLanguage() {
     return MAKELANGID(LANG_SPANISH, SUBLANG_SPANISH_MODERN);
 }
 
+void WINAPI PreviewLocalTime(LPSYSTEMTIME local) {
+    *local = {2026, 11, 1, 9, 10, 24, 0, 0};
+}
+
 BOOL WINAPI CapturePreview(HWND window, HDC, const POINT*, const SIZE* size, HDC source,
-                           const POINT*, COLORREF, const BLENDFUNCTION*, DWORD) {
+                           const POINT*, COLORREF, const BLENDFUNCTION* blend, DWORD) {
     DIBSECTION section{};
     assert(GetObjectW(GetCurrentObject(source, OBJ_BITMAP), sizeof(section), &section) == sizeof(section));
     assert(section.dsBm.bmBits && section.dsBm.bmBitsPixel == 32);
     assert(section.dsBm.bmWidth == size->cx && section.dsBm.bmHeight == size->cy);
     std::vector<DWORD> pixels(size_t(size->cx) * size->cy);
     std::memcpy(pixels.data(), section.dsBm.bmBits, pixels.size() * sizeof(DWORD));
+    const auto& config = reinterpret_cast<View*>(GetWindowLongPtrW(window, GWLP_USERDATA))->config;
+    const BYTE opacity = BYTE((config.opacity * 255 + 50) / 100);
+    assert(blend->SourceConstantAlpha == (config.transparentBackground ? 255 : opacity));
+    const int backgroundAlpha = int(pixels[size_t(size->cy - 3) * size->cx + size->cx / 2] >> 24);
+    assert(backgroundAlpha == (config.transparentBackground ? std::max(1, int(opacity)) : 255));
+    for (auto& pixel : pixels) {
+        const DWORD alpha = pixel >> 24;
+        assert(((pixel >> 16) & 255) <= alpha && ((pixel >> 8) & 255) <= alpha && (pixel & 255) <= alpha);
+        // Apply the whole-widget opacity that UpdateLayeredWindow normally applies.
+        const auto fade = [&](DWORD channel) { return (channel * blend->SourceConstantAlpha + 127) / 255; };
+        pixel = (fade(alpha) << 24) | (fade((pixel >> 16) & 255) << 16) |
+                (fade((pixel >> 8) & 255) << 8) | fade(pixel & 255);
+    }
 
     // Use the real window region to preserve its rounded corners in the PNG.
     HRGN region = CreateRectRgn(0, 0, 0, 0);
@@ -103,8 +135,20 @@ BOOL WINAPI CapturePreview(HWND window, HDC, const POINT*, const SIZE* size, HDC
 }
 
 int wmain(int argc, wchar_t** argv) {
-    assert(argc == 2);
+    assert(argc == 14);
     const std::filesystem::path directory(argv[1]);
+    const Theme theme = ParseTheme(argv[2]);
+    const int width = std::wcstol(argv[3], nullptr, 10);
+    const int height = std::wcstol(argv[4], nullptr, 10);
+    const int dpi = std::wcstol(argv[5], nullptr, 10);
+    const int opacity = std::wcstol(argv[6], nullptr, 10);
+    const bool backgroundOnly = std::wcscmp(argv[7], L"total") != 0;
+    const int clockSize = std::wcstol(argv[8], nullptr, 10);
+    const int dateSize = std::wcstol(argv[9], nullptr, 10);
+    const int weatherSize = std::wcstol(argv[10], nullptr, 10);
+    const bool weatherCard = std::wcscmp(argv[11], L"card") == 0;
+    assert(width >= 300 && width <= 1200 && height >= 390 && height <= 1100 && dpi >= 96 && dpi <= 192);
+    assert(opacity >= 0 && opacity <= 100);
     assert(std::filesystem::is_directory(directory));
     Gdiplus::GdiplusStartupInput startup;
     ULONG_PTR token{};
@@ -135,6 +179,19 @@ int wmain(int argc, wchar_t** argv) {
     for (int index = 0; index < 5; ++index) {
         View view{};
         LoadDemoData(view);
+        view.config.theme = theme;
+        view.config.opacity = opacity;
+        view.config.transparentBackground = backgroundOnly;
+        view.config.width = view.width = width;
+        view.config.height = height;
+        view.config.clockSize = clockSize;
+        view.config.dateSize = dateSize;
+        view.config.clockColor = argv[12];
+        view.config.dateColor = argv[13];
+        view.config.weather.size = weatherSize;
+        view.weatherHovered = weatherCard;
+        view.height = PanelHeight(view.config, width);
+        view.dpi = dpi;
         view.ChangeMode(Mode(index));
         outputFile = directory / filenames[index];
         HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -149,6 +206,9 @@ int wmain(int argc, wchar_t** argv) {
         InvalidateRect(window, nullptr, FALSE);
         Paint(window, view);
         assert(captured && std::filesystem::file_size(outputFile) > 1000);
+        if (view.mode == Mode::Day) assert(view.dayTargets.empty());
+        else assert(std::ranges::any_of(view.dayTargets,
+            [&](const View::DayTarget& target) { return target.day == view.selected; }));
         assert(DestroyWindow(window));
         std::wcout << L"Rendered " << outputFile.filename().wstring() << L'\n';
     }

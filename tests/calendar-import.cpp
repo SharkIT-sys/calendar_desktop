@@ -5,13 +5,22 @@ DWORD WINAPI TestEnumDynamicTimeZoneInformation(DWORD, PDYNAMIC_TIME_ZONE_INFORM
 BOOL WINAPI TestTzSpecificLocalTimeToSystemTimeEx(const DYNAMIC_TIME_ZONE_INFORMATION*,
                                                 const SYSTEMTIME*, LPSYSTEMTIME);
 LANGID WINAPI TestGetUserDefaultUILanguage();
+int TestGetIntSetting(PCWSTR, ...);
+PCWSTR TestGetStringSetting(PCWSTR, ...);
+void TestFreeStringSetting(PCWSTR);
 #define EnumDynamicTimeZoneInformation TestEnumDynamicTimeZoneInformation
 #define TzSpecificLocalTimeToSystemTimeEx TestTzSpecificLocalTimeToSystemTimeEx
 #define GetUserDefaultUILanguage TestGetUserDefaultUILanguage
+#define Wh_GetIntSetting TestGetIntSetting
+#define Wh_GetStringSetting TestGetStringSetting
+#define Wh_FreeStringSetting TestFreeStringSetting
 #include "../desktop-calendar.wh.cpp"
 #undef EnumDynamicTimeZoneInformation
 #undef TzSpecificLocalTimeToSystemTimeEx
 #undef GetUserDefaultUILanguage
+#undef Wh_GetIntSetting
+#undef Wh_GetStringSetting
+#undef Wh_FreeStringSetting
 
 #include <cassert>
 #include <filesystem>
@@ -20,6 +29,20 @@ LANGID WINAPI TestGetUserDefaultUILanguage();
 
 unsigned enumerationCalls, conversionCalls, cancelOnConversion;
 bool missingTimeZone;
+std::map<std::wstring, std::wstring> testStringSettings;
+std::map<std::wstring, int> testIntSettings;
+
+int TestGetIntSetting(PCWSTR key, ...) {
+    const auto found = testIntSettings.find(key);
+    return found == testIntSettings.end() ? 0 : found->second;
+}
+
+PCWSTR TestGetStringSetting(PCWSTR key, ...) {
+    const auto found = testStringSettings.find(key);
+    return found == testStringSettings.end() ? L"" : found->second.c_str();
+}
+
+void TestFreeStringSetting(PCWSTR) {}
 
 DWORD WINAPI TestEnumDynamicTimeZoneInformation(DWORD index, PDYNAMIC_TIME_ZONE_INFORMATION zone) {
     ++enumerationCalls;
@@ -357,35 +380,144 @@ void TestLocalization() {
 
 void TestHeader() {
     SYSTEMTIME local{};
-    local.wHour = 15; local.wMinute = 38; local.wMonth = 11; local.wYear = 2026;
+    local.wHour = 15; local.wMinute = 38; local.wDay = 1; local.wMonth = 12; local.wYear = 2026;
+    assert(HeaderClock(local) == L"15:38");
+    Settings config{};
+    assert(HeaderDate(local, config, L"es-ES") == L"martes, 1 diciembre 2026");
+    config.dateFormat = L"dddd, d 'de' MMMM 'de' yyyy";
+    assert(HeaderDate(local, config, L"es-ES") == L"martes, 1 de diciembre de 2026");
+    config.dateFormat = L"dd/MM/yyyy";
+    assert(HeaderDate(local, config, L"en-US") == L"01/12/2026");
+    config.dateFormat = L"'Mi calendario · 'ddd d";
+    const auto custom = HeaderDate(local, config, L"es-ES");
+    assert(custom.starts_with(L"Mi calendario · ") && custom.ends_with(L" 1"));
+    config.dateFormat = L"MMMM yyyy";
+    assert(HeaderDate(local, config, L"en-US") == L"December 2026");
     View view;
     for (Mode mode : {Mode::Compact, Mode::Month, Mode::Week, Mode::Day, Mode::Year}) {
         view.ChangeMode(mode); view.Select(sys_days(year{2026}/December/31));
-        assert(HeaderClock(local, view.month) == L"15:38 " + MonthNames[11] + L" 2026");
+        assert(HeaderClock(local) == L"15:38");
         view.Navigate(1);
-        assert(HeaderClock(local, view.month) == L"15:38 " + MonthNames[mode == Mode::Year ? 11 : 0] + L" 2027");
+        assert(HeaderDate(local, config, L"en-US") == L"December 2026");
     }
     HDC dc = CreateCompatibleDC(nullptr); assert(dc);
     for (int dpi : {96, 120, 144, 192}) for (int width : {300, 320, 390, 500, 1200}) {
-        for (unsigned month = 1; month <= 12; ++month) {
-            const auto text = HeaderClock(local, year{2027}/std::chrono::month(month));
-            const int available = MulDiv(width - 2 * Margin, dpi, 96);
-            HFONT font = CreateHeaderFont(dc, text, available, dpi); assert(font);
-            const auto old = SelectObject(dc, font);
-            SIZE extent{};
-            assert(GetTextExtentPoint32W(dc, text.data(), int(text.size()), &extent));
-            assert(extent.cx <= available);
-            assert(extent.cy <= MulDiv(36, dpi, 96));
-            if (width >= 390) {
-                LOGFONTW description{};
-                assert(GetObjectW(font, sizeof(description), &description));
-                assert(-description.lfHeight == MulDiv(24, dpi, 96));
+        for (int clockSize : {12, 28, 48}) for (int dateSize : {10, 16, 28}) for (int weatherSize : {10, 14, 28}) {
+            config.showClock = true; config.clockSize = clockSize; config.dateSize = dateSize;
+            config.weather.size = weatherSize; config.height = 390;
+            const auto header = LayoutHeader(config, width);
+            assert(header.weather.right < header.date.left && header.date.right < header.clock.left);
+            assert(header.clock.right == width - Margin && header.weather.left == Margin);
+            assert(header.date.top == header.clock.top && header.date.top == header.weather.top);
+            assert(header.date.bottom == header.clock.bottom && header.date.bottom == header.weather.bottom);
+            assert(header.date.bottom + 4 == header.period.top);
+            assert(header.date.right > header.date.left);
+            assert(header.period.bottom < header.toolbarTop);
+            assert(header.gridTop > header.toolbarTop + ToolbarHeight);
+            const int height = PanelHeight(config, width);
+            assert(header.gridTop + 23 + 6 * CompactRowHeight(height, header.gridTop) + 66 <= height - Margin);
+            const std::pair<std::wstring, RECT> labels[] = {
+                {HeaderClock(local), header.clock}, {HeaderDate(local, config), header.date}};
+            for (int index = 0; index < 2; ++index) {
+                const auto& [text, area] = labels[index];
+                const int available = MulDiv(area.right - area.left, dpi, 96);
+                HFONT font = CreateHeaderFont(dc, text, available, dpi, index ? dateSize : clockSize); assert(font);
+                const auto old = SelectObject(dc, font);
+                SIZE extent{};
+                assert(GetTextExtentPoint32W(dc, text.data(), int(text.size()), &extent));
+                assert(extent.cx <= available);
+                assert(extent.cy <= MulDiv(area.bottom - area.top, dpi, 96));
+                SelectObject(dc, old); DeleteObject(font);
             }
-            SelectObject(dc, old); DeleteObject(font);
         }
     }
     DeleteDC(dc);
-    std::cout << "PASS: full month names, all views, year changes and header font sizing\n";
+    std::cout << "PASS: editable date formats, current date, independent font sizes, DPI and non-overlapping header\n";
+}
+
+void TestWeather() {
+    assert(Coordinate(L" 40.4168 ", 90) == L"40.417");
+    assert(Coordinate(L"-3.7038", 180) == L"-3.704");
+    assert(Coordinate(L"+90", 90) == L"90.000");
+    assert(Coordinate(L"-0.0001", 90) == L"0.000");
+    for (auto value : {L"", L" ", L"91", L"-90.01", L"40,4", L"nan", L"inf", L"1e1", L"1&x=1", L"1.2.3", L"+", L"--1"})
+        assert(Coordinate(value, 90).empty());
+    WeatherSettings config;
+    assert(!WeatherConfigured(config) && WeatherUrl(config).empty());
+    config.latitude = L"40.417";
+    assert(!WeatherConfigured(config));
+    config.longitude = L"-3.704";
+    config.place = L"Private local label";
+    auto url = WeatherUrl(config);
+    assert(url.starts_with(L"https://api.open-meteo.com/v1/forecast?latitude=40.417&longitude=-3.704&"));
+    assert(url.find(L"Private") == url.npos && url.find(L"timezone=auto") != url.npos);
+    const auto metricKey = WeatherKey(config);
+    config.imperial = true;
+    assert(WeatherKey(config) != metricKey);
+    assert(WeatherUrl(config).ends_with(L"temperature_unit=fahrenheit&wind_speed_unit=mph"));
+    config.enabled = false;
+    assert(WeatherUrl(config).empty());
+    config.enabled = true; config.imperial = false;
+
+    const std::string body = R"({"current_units":{"temperature_2m":"°C","weather_code":"wmo code"},
+        "current":{"temperature_2m":18.4,"weather_code":2,"is_day":1,"apparent_temperature":17.1,
+        "relative_humidity_2m":58,"wind_speed_10m":12.5},
+        "daily":{"temperature_2m_max":[21.2],"temperature_2m_min":[10.3]},"unused":{"escaped":"a\\\"b"}})";
+    WeatherReading reading;
+    assert(ParseWeather(body, reading));
+    assert(reading.valid && reading.details && reading.daily && reading.day);
+    assert(reading.temperature == 18.4 && reading.high == 21.2 && reading.low == 10.3 && reading.code == 2);
+    assert(Temperature(reading.temperature, config) == L"18 °C");
+    config.imperial = true;
+    assert(Temperature(-7.6, config) == L"-8 °F");
+    config.imperial = false;
+    assert(!WeatherStale(reading, config));
+    reading.fetched = system_clock::now() - 31min;
+    assert(WeatherStale(reading, config));
+    config.interval = 60;
+    assert(!WeatherStale(reading, config));
+    reading.fetched = system_clock::now() - 121min;
+    assert(WeatherStale(reading, config));
+    reading.fetched = system_clock::now() + 1min;
+    assert(WeatherStale(reading, config));
+
+    for (auto bad : {"{}", "null", "[]", "{\"current_units\":{\"temperature_2m\":18,\"weather_code\":0,\"is_day\":1}}",
+        "{\"current\":{\"temperature_2m\":null,\"weather_code\":0,\"is_day\":1}}",
+        "{\"current\":{\"temperature_2m\":\"18\",\"weather_code\":0,\"is_day\":1}}",
+        "{\"current\":{\"temperature_2m\":true,\"weather_code\":0,\"is_day\":1}}",
+        "{\"current\":{\"temperature_2m\":18,\"weather_code\":2.5,\"is_day\":1}}",
+        "{\"current\":{\"temperature_2m\":18,\"weather_code\":999,\"is_day\":1}}",
+        "{\"current\":{\"temperature_2m\":18,\"weather_code\":0,\"is_day\":2}}",
+        "{\"current\":{\"temperature_2m\":1e9999,\"weather_code\":0,\"is_day\":1}}",
+        "{\"current\":{\"temperature_2m\":018,\"weather_code\":0,\"is_day\":1}}",
+        "{\"current\":{\"temperature_2m\":18,\"temperature_2m\":19,\"weather_code\":0,\"is_day\":1}}"}) {
+        WeatherReading untouched; untouched.temperature = 123;
+        assert(!ParseWeather(bad, untouched) && !untouched.valid && untouched.temperature == 123);
+    }
+    assert(!ParseWeather(body + "garbage", reading));
+    assert(!ParseWeather(std::string(65537, ' '), reading));
+    assert(ParseWeather(R"({"current":{"temperature_2m":-2,"weather_code":0,"is_day":0},
+        "daily":{"temperature_2m_max":[null],"temperature_2m_min":[null]}})", reading));
+    assert(reading.valid && !reading.day && !reading.details && !reading.daily);
+    assert(std::wstring(WeatherIcon(reading)) == L"☾");
+
+    pending.weather = config;
+    assert(PublishWeather(WeatherKey(config), reading, true));
+    assert(WeatherFor(config).valid && WeatherFor(config).temperature == -2);
+    const auto fetched = WeatherFor(config).fetched;
+    assert(PublishWeather(WeatherKey(config), {}, false));
+    assert(WeatherFor(config).failed && WeatherFor(config).valid && WeatherFor(config).fetched == fetched);
+    auto changed = config; changed.imperial = true;
+    assert(!WeatherFor(changed).valid);
+    pending.weather = changed;
+    assert(!PublishWeather(WeatherKey(config), reading, true));
+    assert(PublishWeather(WeatherKey(changed), {}, false));
+    assert(!WeatherFor(changed).valid && WeatherFor(changed).failed);
+    changed.enabled = false;
+    assert(!WeatherFor(changed).valid && WeatherKey(changed).empty());
+    weatherReading = {};
+    pending = {};
+    std::cout << "PASS: weather coordinates, disabled network, units, scoped JSON, malformed/null data, stale readings and obsolete-result rejection\n";
 }
 
 void TestOverflow() {
@@ -463,7 +595,7 @@ void TestToolbarAndLock() {
     HWND window = CreateWindowExW(0, testClass, L"", WS_POPUP, 0, 0, 390, 454,
         nullptr, nullptr, module, &view);
     assert(window);
-    const auto layout = LayoutToolbar(view.width);
+    const auto layout = LayoutToolbar(view.width, LayoutHeader(view.config, view.width).toolbarTop);
     auto click = [&](const RECT& area) {
         WindowProc(window, WM_LBUTTONUP, 0, MAKELPARAM((area.left + area.right) / 2, (area.top + area.bottom) / 2));
     };
@@ -481,11 +613,30 @@ void TestToolbarAndLock() {
     view.dayTargets.push_back({{30, 120, 60, 150}, selected + days{7}});
     click(view.dayTargets.front().area);
     assert(view.selected == selected);
-    POINT title{100, 20}; ClientToScreen(window, &title);
+    POINT title{100, LayoutHeader(view.config, view.width).period.top + 2}; ClientToScreen(window, &title);
     const auto titlePoint = MAKELPARAM(title.x, title.y);
     assert(WindowProc(window, WM_NCHITTEST, 0, titlePoint) == HTCLIENT);
     click(layout.lock); assert(!view.interactionLocked);
     assert(WindowProc(window, WM_NCHITTEST, 0, titlePoint) == HTCAPTION);
+    const auto weatherArea = LayoutHeader(view.config, view.width).weather;
+    POINT weatherPoint{weatherArea.left + 5, weatherArea.top + 5};
+    const auto weatherMouse = MAKELPARAM(weatherPoint.x, weatherPoint.y);
+    WindowProc(window, WM_MOUSEMOVE, 0, weatherMouse);
+    assert(view.weatherHovered);
+    ClientToScreen(window, &weatherPoint);
+    assert(WindowProc(window, WM_NCHITTEST, 0, MAKELPARAM(weatherPoint.x, weatherPoint.y)) == HTCLIENT);
+    WindowProc(window, WM_MOUSELEAVE, 0, 0);
+    assert(!view.weatherHovered);
+    weatherWakeEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    assert(weatherWakeEvent);
+    click(weatherArea);
+    assert(WaitForSingleObject(weatherWakeEvent, 0) == WAIT_OBJECT_0);
+    click(layout.lock);
+    click(weatherArea);
+    assert(WaitForSingleObject(weatherWakeEvent, 0) == WAIT_TIMEOUT);
+    click(layout.lock);
+    assert(CloseHandle(weatherWakeEvent));
+    weatherWakeEvent = nullptr;
     click(layout.next); assert(view.month == year{2026}/November);
     click(layout.Tab(4)); assert(view.mode == Mode::Year);
     wheel(); assert(view.month == year{2025}/November);
@@ -496,9 +647,14 @@ void TestToolbarAndLock() {
 
 void TestCompactIndicators() {
     assert(CompactRowHeight(454) > 27);
-    assert(CompactRowHeight(390) >= 27);
+    Settings config{};
+    config.showClock = true;
+    config.height = 390;
+    assert(CompactRowHeight(PanelHeight(config, 390)) >= 27);
     assert(CompactRowHeight(1100) == 36);
-    for (int width : {300, 390, 500, 1200}) for (int height : {390, 454, 750, 1100}) {
+    for (int width : {300, 390, 500, 1200}) for (int requestedHeight : {390, 454, 750, 1100}) {
+        config.height = requestedHeight;
+        const int height = PanelHeight(config, width);
         const int cellWidth = (width - 2 * Margin) / 7;
         const int rowHeight = CompactRowHeight(height);
         assert(GridTop + 23 + 6 * rowHeight + 2 + 28 + 36 <= height - Margin);
@@ -511,7 +667,8 @@ void TestCompactIndicators() {
             assert(22 + (layout.rows - 1) * 6 + 3 <= rowHeight);
         }
     }
-    const auto multipleRows = LayoutCompactIndicators((390 - 2 * Margin) / 7, CompactRowHeight(454), 10);
+    config.height = 454;
+    const auto multipleRows = LayoutCompactIndicators((390 - 2 * Margin) / 7, CompactRowHeight(PanelHeight(config, 390)), 10);
     assert(multipleRows.rows >= 2 && multipleRows.visible == 10 && multipleRows.hidden == 0);
     std::cout << "PASS: taller compact cells, multi-row event dots and remaining-event counts\n";
 }
@@ -604,6 +761,102 @@ void TestRefreshAnimation() {
     assert(UnregisterClassW(testClass, module));
     std::cout << "PASS: rotating refresh icon, clipping/masks, timer lifecycle and locked-calendar updates\n";
 }
+
+void TestThemes() {
+    testStringSettings = {{L"background", L"#171D29"}, {L"text", L"#EEF4FF"},
+        {L"accent", L"#01F7F7"}, {L"holidays.color", L"#DE0D05"},
+        {L"initialView", L"month"}, {L"opacityMode", L"background"},
+        {L"sources[0].name", L"Demo"}, {L"sources[0].url", L"demo:work"},
+        {L"sources[0].color", L"#BEA5FF"},
+        {L"dateFormat", L"dddd, d 'de' MMMM"}, {L"weather.color", L"#DDEEFF"},
+        {L"clockColor", L"#128041"}, {L"dateColor", L"#A030D0"},
+        {L"weather.latitude", L"40.4168"}, {L"weather.longitude", L"-3.7038"},
+        {L"weather.placeName", L"Local label"}, {L"weather.units", L"imperial"}};
+    testIntSettings = {{L"opacity", 0}, {L"width", 650}, {L"height", 620},
+        {L"refresh", 15}, {L"showClock", 1}, {L"holidays.markSundays", 1},
+        {L"clockSize", 37}, {L"dateSize", 23}, {L"weather.fontSize", 22},
+        {L"weather.enabled", 1}, {L"weather.updateMinutes", 20}};
+    LoadSettings();
+    const auto saved = pending;
+    const auto original = PaletteFor(saved);
+    assert(saved.theme == Theme::Original);
+    assert(original.background == RGB(23, 29, 41) && original.text == RGB(238, 244, 255));
+    assert(original.accent == RGB(1, 247, 247) && original.holiday == RGB(222, 13, 5));
+    testStringSettings[L"theme"] = L"unknown-future-theme";
+    LoadSettings();
+    assert(pending.theme == Theme::Original);
+
+    constexpr PCWSTR testClass = L"CalendarDesktop.ThemeTests";
+    WNDCLASSW windowClass{};
+    windowClass.lpfnWndProc = WindowProc;
+    windowClass.hInstance = GetModuleHandleW(nullptr);
+    windowClass.lpszClassName = testClass;
+    assert(RegisterClassW(&windowClass));
+    View view{};
+    view.config = saved;
+    view.mode = Mode::Week;
+    view.Select(sys_days(year{2026}/November/17));
+    view.interactionLocked = true;
+    view.agendaOffset = 3;
+    const auto selected = view.selected;
+    HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        testClass, L"", WS_POPUP, 0, 0, 650, 620, nullptr, nullptr, windowClass.hInstance, &view);
+    assert(window);
+    const wchar_t* names[] = {L"original", L"original-light", L"google-light", L"google-dark", L"apple-light", L"apple-dark"};
+    std::set<COLORREF> accentColors;
+    for (int index = 0; index < 6; ++index) {
+        testStringSettings[L"theme"] = names[index];
+        LoadSettings();
+        assert(pending.theme == Theme(index));
+        WindowProc(window, SettingsMessage, 0, 0);
+        assert(!IsWindowVisible(window));
+        assert(view.config.theme == Theme(index));
+        assert(view.mode == Mode::Week && view.selected == selected && view.agendaOffset == 3);
+        assert(view.interactionLocked);
+        const auto& config = view.config;
+        assert(config.background == saved.background && config.text == saved.text && config.accent == saved.accent);
+        assert(config.holidayColor == saved.holidayColor && config.opacity == 0 && config.transparentBackground);
+        assert(config.width == 650 && config.height == 620 && config.showClock && config.markSundays);
+        assert(config.clockSize == 37 && config.dateSize == 23 && config.dateFormat == L"dddd, d 'de' MMMM");
+        assert(config.clockColor == L"#128041" && config.dateColor == L"#A030D0");
+        assert(config.weather.size == 22 && config.weather.color == L"#DDEEFF" && config.weather.interval == 20);
+        assert(config.weather.enabled && config.weather.imperial && config.weather.place == L"Local label");
+        assert(config.weather.latitude == L"40.417" && config.weather.longitude == L"-3.704");
+        assert(config.sources.size() == 1 && config.sources[0].url == L"demo:work" &&
+               config.sources[0].color == RGB(190, 165, 255));
+        const auto palette = PaletteFor(config);
+        const auto clockColor = HeaderColor(config.clockColor, palette.accent, palette.background);
+        const auto dateColor = HeaderColor(config.dateColor, palette.text, palette.background);
+        assert(ContrastRatio(clockColor, palette.background) >= 4.5);
+        assert(ContrastRatio(dateColor, palette.background) >= 4.5);
+        assert(HeaderColor(L"auto", palette.accent, palette.background) == ReadableColor(palette.accent, palette.background));
+        assert(HeaderColor(L"auto", palette.text, palette.background) == ReadableColor(palette.text, palette.background));
+        assert(HeaderColor(L"invalid", palette.text, palette.background) == HeaderColor(L"auto", palette.text, palette.background));
+        accentColors.insert(palette.accent);
+        if (index != 0) {
+            assert(ContrastRatio(palette.text, palette.background) >= 4.5);
+            assert(ContrastRatio(palette.accent, palette.background) >= 4.5);
+            assert(ContrastRatio(palette.muted, palette.background) >= 4.5);
+            assert(ContrastRatio(palette.holiday, palette.background) >= 4.5);
+            for (COLORREF color : {RGB(255, 255, 255), RGB(0, 0, 0), RGB(130, 217, 205), RGB(222, 13, 5)}) {
+                assert(ContrastRatio(ReadableColor(color, palette.background), palette.background) >= 4.5);
+                assert(ContrastRatio(ContrastText(color), color) >= 4.5);
+            }
+        }
+    }
+    assert(accentColors.size() == 6);
+    testStringSettings[L"theme"] = L"original";
+    LoadSettings();
+    WindowProc(window, SettingsMessage, 0, 0);
+    const auto restored = PaletteFor(view.config);
+    assert(restored.background == original.background && restored.text == original.text && restored.accent == original.accent);
+    assert(restored.muted == original.muted && restored.holiday == original.holiday);
+    assert(DestroyWindow(window));
+    assert(UnregisterClassW(testClass, windowClass.hInstance));
+    testStringSettings.clear();
+    testIntSettings.clear();
+    std::cout << "PASS: six saved themes, legacy fallback, contrast, live changes and custom-setting preservation\n";
+}
 }
 
 DWORD WINAPI ToolLifecycleWatchdog(void* event) {
@@ -621,11 +874,12 @@ void TestToolLifecycle() {
     assert(watchdog);
     for (int attempt = 0; attempt < 2; ++attempt) {
         assert(WhTool_ModInit());
-        assert(widget && uiThread && fetchThread);
+        assert(widget && uiThread && fetchThread && weatherThread && weatherWakeEvent);
         assert(WaitForSingleObject(readyEvent, 0) == WAIT_OBJECT_0);
         WhTool_ModSettingsChanged();
         WhTool_ModUninit();
         assert(!widget && !uiThread && !fetchThread && !stopEvent && !wakeEvent && !readyEvent);
+        assert(!weatherThread && !weatherWakeEvent && !weatherReading.valid);
         assert(feeds.empty());
         WNDCLASSW windowClass{};
         assert(!GetClassInfoW(GetModuleHandleW(nullptr), WindowClass, &windowClass));
@@ -642,10 +896,12 @@ int main() {
     TestTimeZonesAndCancellation();
     TestLocalization();
     TestHeader();
+    TestWeather();
     TestOverflow();
     TestToolbarAndLock();
     TestCompactIndicators();
     TestMadridHolidays();
     TestRefreshAnimation();
+    TestThemes();
     TestToolLifecycle();
 }

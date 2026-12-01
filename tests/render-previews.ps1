@@ -1,6 +1,18 @@
 param(
     [string]$WindhawkDirectory = (Join-Path ${env:ProgramFiles} 'Windhawk'),
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\docs\images')
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\docs\images'),
+    [switch]$AllThemes,
+    [ValidateRange(300, 1200)][int]$Width = 390,
+    [ValidateRange(390, 1100)][int]$Height = 520,
+    [ValidateRange(96, 192)][int]$Dpi = 144,
+    [ValidateRange(0, 100)][int]$Opacity = 100,
+    [ValidateSet('background', 'total')][string]$OpacityMode = 'background',
+    [ValidateRange(12, 48)][int]$ClockSize = 28,
+    [ValidateRange(10, 28)][int]$DateSize = 16,
+    [ValidateRange(10, 28)][int]$WeatherSize = 14,
+    [switch]$WeatherCard,
+    [ValidatePattern('^(auto|#[A-Fa-f0-9]{6})$')][string]$ClockColor = 'auto',
+    [ValidatePattern('^(auto|#[A-Fa-f0-9]{6})$')][string]$DateColor = 'auto'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,8 +30,17 @@ try {
     & $compiler @compileFlags -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers `
         -static -municode $sourcePath -o $executable -lgdi32 -luser32 -lwinhttp -lshell32 -lgdiplus
     if ($LASTEXITCODE -ne 0) { throw 'Ha fallado la compilación de las capturas.' }
-    & $executable $outputPath
-    if ($LASTEXITCODE -ne 0) { throw 'Ha fallado la generación de las capturas.' }
+    $themes = if ($AllThemes) { @('original', 'original-light', 'google-light', 'google-dark', 'apple-light', 'apple-dark') } else { @('original') }
+    foreach ($theme in $themes) {
+        $themeDirectory = if ($AllThemes) { Join-Path $outputPath $theme } else { $outputPath }
+        if (-not (Test-Path -LiteralPath $themeDirectory)) {
+            New-Item -ItemType Directory -Path $themeDirectory | Out-Null
+        }
+        Write-Output "Theme: $theme ($Width x $Height at $Dpi DPI)"
+        $cardMode = if ($WeatherCard) { 'card' } else { 'label' }
+        & $executable $themeDirectory $theme $Width $Height $Dpi $Opacity $OpacityMode $ClockSize $DateSize $WeatherSize $cardMode $ClockColor $DateColor
+        if ($LASTEXITCODE -ne 0) { throw "Ha fallado la generación de las capturas ($theme)." }
+    }
 } finally {
     if (Test-Path -LiteralPath $executable) { Remove-Item -LiteralPath $executable }
     if (@(Get-ChildItem -LiteralPath $buildDirectory -Force).Count -eq 0) {
