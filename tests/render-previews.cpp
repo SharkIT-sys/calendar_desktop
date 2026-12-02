@@ -105,7 +105,7 @@ BOOL WINAPI CapturePreview(HWND window, HDC, const POINT*, const SIZE* size, HDC
     std::vector<DWORD> pixels(size_t(size->cx) * size->cy);
     std::memcpy(pixels.data(), section.dsBm.bmBits, pixels.size() * sizeof(DWORD));
     const auto& config = reinterpret_cast<View*>(GetWindowLongPtrW(window, GWLP_USERDATA))->config;
-    const BYTE opacity = BYTE((config.opacity * 255 + 50) / 100);
+    const BYTE opacity = BYTE((std::clamp(config.opacity, config.transparentBackground ? 0 : 10, 100) * 255 + 50) / 100);
     assert(blend->SourceConstantAlpha == (config.transparentBackground ? 255 : opacity));
     const int backgroundAlpha = int(pixels[size_t(size->cy - 3) * size->cx + size->cx / 2] >> 24);
     assert(backgroundAlpha == (config.transparentBackground ? std::max(1, int(opacity)) : 255));
@@ -135,7 +135,7 @@ BOOL WINAPI CapturePreview(HWND window, HDC, const POINT*, const SIZE* size, HDC
 }
 
 int wmain(int argc, wchar_t** argv) {
-    assert(argc == 15);
+    assert(argc == 16);
     const std::filesystem::path directory(argv[1]);
     const Theme theme = ParseTheme(argv[2]);
     const int width = std::wcstol(argv[3], nullptr, 10);
@@ -181,6 +181,7 @@ int wmain(int argc, wchar_t** argv) {
         View view{};
         LoadDemoData(view);
         view.config.theme = theme;
+        view.config.weekStart = ParseWeekStart(argv[15]);
         view.config.opacity = opacity;
         view.config.transparentBackground = backgroundOnly;
         view.config.width = view.width = width;

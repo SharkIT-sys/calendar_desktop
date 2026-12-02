@@ -13,6 +13,8 @@ param(
     [ValidateRange(10, 28)][int]$DateSize = 16,
     [ValidateRange(10, 28)][int]$WeatherSize = 14,
     [switch]$WeatherCard,
+    [ValidateSet('locale', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')]
+    [string]$WeekStart = 'monday',
     [ValidatePattern('^(auto|#[A-Fa-f0-9]{6})$')][string]$ClockColor = 'auto',
     [ValidatePattern('^(auto|#[A-Fa-f0-9]{6})$')][string]$DateColor = 'auto',
     [ValidateRange(0, 1100)][int]$MaximumHeight = 0
@@ -41,7 +43,7 @@ try {
         }
         Write-Output "Theme: $theme ($Width x $Height at $Dpi DPI)"
         $cardMode = if ($WeatherCard) { 'card' } else { 'label' }
-        & $executable $themeDirectory $theme $Width $Height $Dpi $Opacity $OpacityMode $ClockSize $DateSize $WeatherSize $cardMode $ClockColor $DateColor $MaximumHeight
+        & $executable $themeDirectory $theme $Width $Height $Dpi $Opacity $OpacityMode $ClockSize $DateSize $WeatherSize $cardMode $ClockColor $DateColor $MaximumHeight $WeekStart
         if ($LASTEXITCODE -ne 0) { throw "Ha fallado la generación de las capturas ($theme)." }
     }
 } finally {

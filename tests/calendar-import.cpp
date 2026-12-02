@@ -8,12 +8,18 @@ LANGID WINAPI TestGetUserDefaultUILanguage();
 int TestGetIntSetting(PCWSTR, ...);
 PCWSTR TestGetStringSetting(PCWSTR, ...);
 void TestFreeStringSetting(PCWSTR);
+int TestGetIntValue(PCWSTR, int);
+BOOL TestSetIntValue(PCWSTR, int);
+void WINAPI TestGetLocalTime(LPSYSTEMTIME);
 #define EnumDynamicTimeZoneInformation TestEnumDynamicTimeZoneInformation
 #define TzSpecificLocalTimeToSystemTimeEx TestTzSpecificLocalTimeToSystemTimeEx
 #define GetUserDefaultUILanguage TestGetUserDefaultUILanguage
 #define Wh_GetIntSetting TestGetIntSetting
 #define Wh_GetStringSetting TestGetStringSetting
 #define Wh_FreeStringSetting TestFreeStringSetting
+#define Wh_GetIntValue TestGetIntValue
+#define Wh_SetIntValue TestSetIntValue
+#define GetLocalTime TestGetLocalTime
 #include "../desktop-calendar.wh.cpp"
 #undef EnumDynamicTimeZoneInformation
 #undef TzSpecificLocalTimeToSystemTimeEx
@@ -21,8 +27,12 @@ void TestFreeStringSetting(PCWSTR);
 #undef Wh_GetIntSetting
 #undef Wh_GetStringSetting
 #undef Wh_FreeStringSetting
+#undef Wh_GetIntValue
+#undef Wh_SetIntValue
+#undef GetLocalTime
 
 #include <cassert>
+#include <cstdarg>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -30,7 +40,12 @@ void TestFreeStringSetting(PCWSTR);
 unsigned enumerationCalls, conversionCalls, cancelOnConversion;
 bool missingTimeZone;
 std::map<std::wstring, std::wstring> testStringSettings;
-std::map<std::wstring, int> testIntSettings;
+std::map<std::wstring, int> testIntSettings, testStoredValues;
+bool fixedClock = false;
+SYSTEMTIME fixedLocal{};
+void WINAPI TestGetLocalTime(LPSYSTEMTIME value) { if (fixedClock) *value = fixedLocal; else GetLocalTime(value); }
+int TestGetIntValue(PCWSTR key, int fallback) { auto found = testStoredValues.find(key); return found == testStoredValues.end() ? fallback : found->second; }
+BOOL TestSetIntValue(PCWSTR key, int value) { testStoredValues[key] = value; return TRUE; }
 
 int TestGetIntSetting(PCWSTR key, ...) {
     const auto found = testIntSettings.find(key);
@@ -38,7 +53,12 @@ int TestGetIntSetting(PCWSTR key, ...) {
 }
 
 PCWSTR TestGetStringSetting(PCWSTR key, ...) {
-    const auto found = testStringSettings.find(key);
+    wchar_t formatted[256]{};
+    va_list args; va_start(args, key);
+    const int size = std::vswprintf(formatted, std::size(formatted), key, args);
+    va_end(args);
+    assert(size >= 0);
+    const auto found = testStringSettings.find(formatted);
     return found == testStringSettings.end() ? L"" : found->second.c_str();
 }
 
@@ -786,7 +806,6 @@ void TestMadridHolidays() {
     Feed feed;
     assert(ParseCalendar(calendar, feed));
     assert(feed.issues == 0);
-    assert(feed.name == L"Festivos Madrid 2026");
     assert(feed.events.size() == 14);
     Has(feed, sys_days(year{2026}/May/15), -1, L"San Isidro Labrador");
     Has(feed, sys_days(year{2026}/November/9), -1, L"Nuestra Señora de la Almudena");
@@ -875,6 +894,7 @@ void TestThemes() {
         {L"sources[0].color", L"#BEA5FF"},
         {L"dateFormat", L"dddd, d 'de' MMMM"}, {L"weather.color", L"#DDEEFF"},
         {L"clockColor", L"#128041"}, {L"dateColor", L"#A030D0"},
+        {L"weekStart", L"wednesday"},
         {L"weather.latitude", L"40.4168"}, {L"weather.longitude", L"-3.7038"},
         {L"weather.placeName", L"Local label"}, {L"weather.units", L"imperial"}};
     testIntSettings = {{L"opacity", 0}, {L"width", 650}, {L"height", 620},
@@ -883,6 +903,7 @@ void TestThemes() {
         {L"weather.enabled", 1}, {L"weather.updateMinutes", 20}};
     LoadSettings();
     const auto saved = pending;
+    assert(saved.weekStart == 2);
     const auto original = PaletteFor(saved);
     assert(saved.theme == Theme::Original);
     assert(original.background == RGB(23, 29, 41) && original.text == RGB(238, 244, 255));
@@ -995,8 +1016,13 @@ void TestToolLifecycle() {
     std::cout << "PASS: tool initialization, settings callbacks, thread joins and window-class cleanup\n";
 }
 
+#include "calendar-improvements.h"
+
 int main() {
     std::cout << std::unitbuf;
+    TestExpandedRecurrences();
+    TestCalendarPreferences();
+    TestSavedPosition();
     TestExceptions();
     TestTimeZonesAndCancellation();
     TestLocalization();

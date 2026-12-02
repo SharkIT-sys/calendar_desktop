@@ -1,5 +1,7 @@
 # Validación local de temas — 2 de diciembre de 2026
 
+Registro histórico de la ampliación de temas en la versión 1.0. Las comprobaciones y hashes siguientes corresponden a esa entrega. Para la versión actual, incluida la regeneración de capturas con títulos regionales, consulta [Validación 1.1](validacion-1.1.md).
+
 Se amplía el proyecto existente a doce opciones. El rediseño y las validaciones se realizaron inicialmente en local y se conservan los cambios anteriores. La publicación del repositorio propio reúne esta versión completa, sin sustituir el mod instalado ni modificar la propuesta de Windhawk.
 
 | Familia | Composición y controles |
