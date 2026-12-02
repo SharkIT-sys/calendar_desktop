@@ -135,7 +135,7 @@ BOOL WINAPI CapturePreview(HWND window, HDC, const POINT*, const SIZE* size, HDC
 }
 
 int wmain(int argc, wchar_t** argv) {
-    assert(argc == 14);
+    assert(argc == 15);
     const std::filesystem::path directory(argv[1]);
     const Theme theme = ParseTheme(argv[2]);
     const int width = std::wcstol(argv[3], nullptr, 10);
@@ -147,6 +147,7 @@ int wmain(int argc, wchar_t** argv) {
     const int dateSize = std::wcstol(argv[9], nullptr, 10);
     const int weatherSize = std::wcstol(argv[10], nullptr, 10);
     const bool weatherCard = std::wcscmp(argv[11], L"card") == 0;
+    const int maximumHeight = std::wcstol(argv[14], nullptr, 10);
     assert(width >= 300 && width <= 1200 && height >= 390 && height <= 1100 && dpi >= 96 && dpi <= 192);
     assert(opacity >= 0 && opacity <= 100);
     assert(std::filesystem::is_directory(directory));
@@ -190,7 +191,8 @@ int wmain(int argc, wchar_t** argv) {
         view.config.dateColor = argv[13];
         view.config.weather.size = weatherSize;
         view.weatherHovered = weatherCard;
-        view.height = PanelHeight(view.config, width);
+        view.height = PanelHeight(view.config, width, Mode(index));
+        if (maximumHeight > 0) view.height = std::min(view.height, maximumHeight);
         view.dpi = dpi;
         view.ChangeMode(Mode(index));
         outputFile = directory / filenames[index];
@@ -206,6 +208,11 @@ int wmain(int argc, wchar_t** argv) {
         InvalidateRect(window, nullptr, FALSE);
         Paint(window, view);
         assert(captured && std::filesystem::file_size(outputFile) > 1000);
+        for (const auto& target : view.dayTargets) {
+            assert(target.area.left >= Margin && target.area.right <= view.width - Margin);
+            assert(target.area.top >= LayoutHeader(view.config, width).gridTop && target.area.bottom <= view.height - Margin);
+            assert(target.area.right > target.area.left && target.area.bottom > target.area.top);
+        }
         if (view.mode == Mode::Day) assert(view.dayTargets.empty());
         else assert(std::ranges::any_of(view.dayTargets,
             [&](const View::DayTarget& target) { return target.day == view.selected; }));

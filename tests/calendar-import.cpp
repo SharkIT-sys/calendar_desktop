@@ -435,6 +435,111 @@ void TestHeader() {
     std::cout << "PASS: editable date formats, current date, independent font sizes, DPI and non-overlapping header\n";
 }
 
+void TestFamilyLayouts() {
+    const auto overlap = [](const RECT& a, const RECT& b) {
+        RECT area{}; return IntersectRect(&area, &a, &b) != FALSE;
+    };
+    for (int themeIndex = 0; themeIndex < int(Theme::Count); ++themeIndex) {
+        const auto theme = Theme(themeIndex);
+        for (int width : {300, 390, 640, 1200}) for (int size : {12, 28, 48}) {
+            Settings config{};
+            config.theme = theme; config.showClock = true; config.clockSize = size;
+            config.dateSize = size == 48 ? 28 : 16; config.weather.size = size == 48 ? 28 : 14;
+            const auto header = LayoutHeader(config, width);
+            const auto toolbar = LayoutToolbar(width, header, theme);
+            std::vector<RECT> areas{toolbar.previous, toolbar.today, toolbar.next, toolbar.refresh, toolbar.lock};
+            for (int index = 0; index < 5; ++index) areas.push_back(toolbar.Tab(index));
+            for (size_t i = 0; i < areas.size(); ++i) {
+                const auto& area = areas[i];
+                assert(area.left >= Margin && area.right <= width - Margin && area.right > area.left);
+                assert(area.top >= header.date.bottom && area.bottom <= header.gridTop);
+                assert(!overlap(area, header.period));
+                for (size_t j = i + 1; j < areas.size(); ++j) assert(!overlap(area, areas[j]));
+            }
+            assert(header.weather.top == header.date.top && header.date.top == header.clock.top);
+            if (FamilyOf(theme) == VisualFamily::Google) {
+                assert(toolbar.previous.bottom < toolbar.Tab(0).top);
+                assert(toolbar.Tab(4).right < toolbar.refresh.left);
+            } else if (FamilyOf(theme) == VisualFamily::Apple) {
+                assert(toolbar.Tab(4).bottom < header.period.top);
+                assert(toolbar.previous.top >= header.period.top && toolbar.previous.bottom <= header.period.bottom);
+                assert(toolbar.Tab(4).right < toolbar.refresh.left);
+            }
+        }
+    }
+    WNDCLASSW cls{};
+    cls.lpfnWndProc = WindowProc; cls.hInstance = GetModuleHandleW(nullptr);
+    cls.lpszClassName = L"CalendarDesktop.FamilyLayoutTests";
+    assert(RegisterClassW(&cls));
+    const auto selected = sys_days(year{2026}/November/9);
+    Feed feed{L"demo:layout", {}};
+    for (int index = 0; index < 16; ++index)
+        feed.events.push_back({selected, selected + days{1}, 540 + index * 30, L"Layout event " + std::to_wstring(index)});
+    feeds = {feed};
+    for (int family = 0; family < int(Theme::Count); ++family) for (int width : {300, 390}) {
+        View view{};
+        view.config = {100, width, 520, 15, Mode::Compact, RGB(23,29,41), RGB(238,244,255), RGB(130,217,205),
+            {{L"Layout", L"demo:layout", RGB(130,217,205)}}, L"", L"", RGB(255,117,117), true, true, true};
+        view.config.theme = Theme(family);
+        if (width == 300) {
+            view.config.clockSize = 48; view.config.dateSize = 28; view.config.weather.size = 28;
+        }
+        view.width = width; view.height = std::min(PanelHeight(view.config, width), width == 300 ? 540 : 800);
+        view.dpi = width == 300 ? 192 : 144;
+        view.Select(selected);
+        HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, cls.lpszClassName, L"", WS_POPUP,
+            0, 0, view.Scale(width), view.Scale(view.height), nullptr, nullptr, cls.hInstance, &view);
+        assert(window);
+        const auto header = LayoutHeader(view.config, width);
+        const auto toolbar = LayoutToolbar(width, header, view.config.theme);
+        const auto click = [&](const RECT& area) {
+            const int x = view.Scale((area.left + area.right) / 2), y = view.Scale((area.top + area.bottom) / 2);
+            WindowProc(window, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+        };
+        const auto hit = [&](const RECT& area) {
+            POINT point{view.Scale((area.left + area.right) / 2), view.Scale((area.top + area.bottom) / 2)};
+            ClientToScreen(window, &point);
+            return WindowProc(window, WM_NCHITTEST, 0, MAKELPARAM(point.x, point.y));
+        };
+        for (const auto& area : {toolbar.previous, toolbar.today, toolbar.next, toolbar.refresh, toolbar.lock}) assert(hit(area) == HTCLIENT);
+        assert(hit(header.period) == HTCAPTION);
+        click(toolbar.next); assert(view.month == year{2026}/December);
+        click(toolbar.previous); assert(view.month == year{2026}/November);
+        click(toolbar.today); assert(view.selected == Today());
+        view.Select(selected);
+        for (int mode = 0; mode < 5; ++mode) {
+            const auto tab = toolbar.Tab(mode);
+            assert(hit(tab) == HTCLIENT);
+            click(tab); assert(view.mode == Mode(mode));
+            view.height = std::min(PanelHeight(view.config, width, view.mode), width == 300 ? 540 : 800);
+            SetWindowPos(window, nullptr, 0, 0, view.Scale(width), view.Scale(view.height), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            InvalidateRect(window, nullptr, FALSE); Paint(window, view);
+            for (const auto& target : view.dayTargets) {
+                assert(target.area.left >= Margin && target.area.right <= width - Margin);
+                assert(target.area.top >= header.gridTop && target.area.bottom <= view.height - Margin);
+                assert(target.area.right > target.area.left && target.area.bottom > target.area.top);
+            }
+            if (mode == int(Mode::Day)) assert(view.dayTargets.empty());
+            else assert(std::ranges::any_of(view.dayTargets, [&](const auto& target) { return target.day == selected; }));
+            if (view.agendaCount > view.agendaPage && view.agendaPage) {
+                const int before = view.agendaOffset;
+                click(view.agendaNext); assert(view.agendaOffset == before + 1);
+                click(view.agendaPrevious); assert(view.agendaOffset == before);
+            }
+        }
+        click(toolbar.lock); assert(view.interactionLocked);
+        const auto before = view.selected;
+        click(toolbar.next); click(toolbar.Tab(0)); assert(view.selected == before && view.mode == Mode::Year);
+        click(toolbar.lock); assert(!view.interactionLocked);
+        const auto target = *std::ranges::find_if(view.dayTargets, [&](const auto& day) { return day.day == selected; });
+        click(target.area); assert(view.mode == Mode::Month && view.selected == selected);
+        DestroyWindow(window);
+    }
+    feeds.clear();
+    assert(UnregisterClassW(cls.lpszClassName, cls.hInstance));
+    std::cout << "PASS: distinct family geometry, non-overlapping controls, DPI hit-testing, all views, pagination, navigation and lock\n";
+}
+
 void TestWeather() {
     assert(Coordinate(L" 40.4168 ", 90) == L"40.417");
     assert(Coordinate(L"-3.7038", 180) == L"-3.704");
@@ -802,9 +907,9 @@ void TestThemes() {
     HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         testClass, L"", WS_POPUP, 0, 0, 650, 620, nullptr, nullptr, windowClass.hInstance, &view);
     assert(window);
-    const wchar_t* names[] = {L"original", L"original-light", L"google-light", L"google-dark", L"apple-light", L"apple-dark"};
+    const auto& names = ThemeKeys;
     std::set<COLORREF> accentColors;
-    for (int index = 0; index < 6; ++index) {
+    for (int index = 0; index < int(Theme::Count); ++index) {
         testStringSettings[L"theme"] = names[index];
         LoadSettings();
         assert(pending.theme == Theme(index));
@@ -844,7 +949,7 @@ void TestThemes() {
             }
         }
     }
-    assert(accentColors.size() == 6);
+    assert(accentColors.size() >= 10);
     testStringSettings[L"theme"] = L"original";
     LoadSettings();
     WindowProc(window, SettingsMessage, 0, 0);
@@ -855,7 +960,7 @@ void TestThemes() {
     assert(UnregisterClassW(testClass, windowClass.hInstance));
     testStringSettings.clear();
     testIntSettings.clear();
-    std::cout << "PASS: six saved themes, legacy fallback, contrast, live changes and custom-setting preservation\n";
+    std::cout << "PASS: twelve saved themes, legacy fallback, contrast, live changes and custom-setting preservation\n";
 }
 }
 
@@ -896,6 +1001,7 @@ int main() {
     TestTimeZonesAndCancellation();
     TestLocalization();
     TestHeader();
+    TestFamilyLayouts();
     TestWeather();
     TestOverflow();
     TestToolbarAndLock();

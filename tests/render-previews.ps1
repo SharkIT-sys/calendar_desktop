@@ -2,6 +2,8 @@ param(
     [string]$WindhawkDirectory = (Join-Path ${env:ProgramFiles} 'Windhawk'),
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\docs\images'),
     [switch]$AllThemes,
+    [ValidateSet('original', 'original-light', 'google-light', 'google-dark', 'apple-light', 'apple-dark', 'acrylic', 'dock', 'classic-xp', 'rose-pine', 'outlook-light', 'outlook-dark')]
+    [string]$Theme = 'original',
     [ValidateRange(300, 1200)][int]$Width = 390,
     [ValidateRange(390, 1100)][int]$Height = 520,
     [ValidateRange(96, 192)][int]$Dpi = 144,
@@ -12,7 +14,8 @@ param(
     [ValidateRange(10, 28)][int]$WeatherSize = 14,
     [switch]$WeatherCard,
     [ValidatePattern('^(auto|#[A-Fa-f0-9]{6})$')][string]$ClockColor = 'auto',
-    [ValidatePattern('^(auto|#[A-Fa-f0-9]{6})$')][string]$DateColor = 'auto'
+    [ValidatePattern('^(auto|#[A-Fa-f0-9]{6})$')][string]$DateColor = 'auto',
+    [ValidateRange(0, 1100)][int]$MaximumHeight = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,7 +33,7 @@ try {
     & $compiler @compileFlags -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers `
         -static -municode $sourcePath -o $executable -lgdi32 -luser32 -lwinhttp -lshell32 -lgdiplus
     if ($LASTEXITCODE -ne 0) { throw 'Ha fallado la compilación de las capturas.' }
-    $themes = if ($AllThemes) { @('original', 'original-light', 'google-light', 'google-dark', 'apple-light', 'apple-dark') } else { @('original') }
+    $themes = if ($AllThemes) { @('original', 'original-light', 'google-light', 'google-dark', 'apple-light', 'apple-dark', 'acrylic', 'dock', 'classic-xp', 'rose-pine', 'outlook-light', 'outlook-dark') } else { @($Theme) }
     foreach ($theme in $themes) {
         $themeDirectory = if ($AllThemes) { Join-Path $outputPath $theme } else { $outputPath }
         if (-not (Test-Path -LiteralPath $themeDirectory)) {
@@ -38,7 +41,7 @@ try {
         }
         Write-Output "Theme: $theme ($Width x $Height at $Dpi DPI)"
         $cardMode = if ($WeatherCard) { 'card' } else { 'label' }
-        & $executable $themeDirectory $theme $Width $Height $Dpi $Opacity $OpacityMode $ClockSize $DateSize $WeatherSize $cardMode $ClockColor $DateColor
+        & $executable $themeDirectory $theme $Width $Height $Dpi $Opacity $OpacityMode $ClockSize $DateSize $WeatherSize $cardMode $ClockColor $DateColor $MaximumHeight
         if ($LASTEXITCODE -ne 0) { throw "Ha fallado la generación de las capturas ($theme)." }
     }
 } finally {
